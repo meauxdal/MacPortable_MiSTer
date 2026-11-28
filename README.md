@@ -36,7 +36,7 @@ Copy these files to `games/MacPortable` on the SD card:
 
 Only the ROM for the selected model is needed, plus `boot2.rom`.
 
-There's no power switch: after a core load or reset, press a key to turn the Portable on.
+There's no power switch: after a core load or reset, press a key to turn the Portable on. To skip that, set OSD "Power on" to Automatic.
 
 ## Reference material (not in git)
 

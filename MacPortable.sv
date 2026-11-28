@@ -101,6 +101,9 @@ localparam CONF_STR = {
 	"ODE,CPU,68000,68010,68020;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
 	"O5,Speed,16MHz,8MHz;",
+	// The Portable has no power switch: after a PMU reset it waits for a key
+	// press, as the real machine does. Automatic presses one for you.
+	"OL,Power on,Key press,Automatic;",
 	"-;",
 
 	// Each page's items follow its header: with all pages expanded (` or
@@ -1148,6 +1151,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.turbo(status_turbo),
 	._systemReset(n_reset),
 	.pmuReset(pmu_reset),
+	.autoPowerOn(status[21]),
 	.pmuRomWr(pmu_rom_wr),
 	.pmuRomAddr(ioctl_addr[12:0]),
 	.pmuRomData(ioctl_data),

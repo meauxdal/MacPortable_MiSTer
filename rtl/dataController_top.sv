@@ -15,6 +15,7 @@ module dataController_top(
 	// Power Manager: its own reset (MiSTer reset, firmware load) and the
 	// firmware download; see rtl/pmu/pmu_glue.sv
 	input pmuReset,
+	input autoPowerOn,	// press "any key" once after a PMU reset
 	input pmuRomWr,
 	input [12:0] pmuRomAddr,
 	input [15:0] pmuRomData,
@@ -371,6 +372,23 @@ module dataController_top(
 			anykey <= ps2_key[9];
 	end
 
+	// OSD "Power on: Automatic": hold "any key down" from 500 to 600 ms after
+	// a PMU reset, once the firmware has settled in its power-off loop
+	localparam [24:0] AUTO_KEY_ON  = 25'd15_667_200;   // 500 ms of clk32
+	localparam [24:0] AUTO_KEY_OFF = 25'd18_800_640;   // 600 ms
+	reg [24:0] autoKeyCount = 25'd0;
+	reg autoKey = 1'b0;
+	always @(posedge clk32) begin
+		if (pmuReset) begin
+			autoKeyCount <= 25'd0;
+			autoKey <= 1'b0;
+		end else if (autoKeyCount != AUTO_KEY_OFF) begin
+			autoKeyCount <= autoKeyCount + 1'd1;
+			autoKey <= autoPowerOn && autoKeyCount >= AUTO_KEY_ON;
+		end else
+			autoKey <= 1'b0;
+	end
+
 	pmu_glue pmu
 	(
 		.clk        ( clk32 ),
@@ -386,7 +404,7 @@ module dataController_top(
 		.pmint_n    ( pmint_n ),
 		.onesec     ( onesec ),
 		.tick60     ( !_vblank ),
-		.anykey     ( anykey ),
+		.anykey     ( anykey | autoKey ),
 		.cpu_run    ( pmuCpuRun ),
 		.disp_blank ( dispBlank ),
 		.power      (  )
