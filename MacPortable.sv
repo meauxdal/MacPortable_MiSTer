@@ -210,6 +210,16 @@ always @(posedge clk_sys) begin
 	end
 end
 
+// The Power Manager has its own reset: the 68000's RESET instruction and
+// the PRAM hold (both in n_reset) must not touch it, or the Mac would
+// power itself off at boot. It restarts in its power-off loop and waits
+// for a key press, as the real machine does after a battery swap.
+//
+// Its firmware download is under DOWNLOADING below.
+reg  pmu_reset = 1'b1;
+wire pmu_rom_wr;
+wire pmu_disp_blank;           // the PMU's DISP BLANK/, for the 640x400 video
+
 ///////////////////////////////////////////////////
 
 // SCSI targets: index 0/1 the disks at IDs 6/5, index 2 the CD-ROM at ID 3
@@ -1163,7 +1173,12 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.machineType(machineType),
 	.turbo(status_turbo),
 	._systemReset(n_reset),
-	._cpuReset(_cpuReset), 
+	.pmuReset(pmu_reset),
+	.pmuRomWr(pmu_rom_wr),
+	.pmuRomAddr(ioctl_addr[12:0]),
+	.pmuRomData(ioctl_data),
+	.dispBlank(pmu_disp_blank),
+	._cpuReset(_cpuReset),
 	._cpuIPL(_cpuIPL),
 	._cpuUDS(_cpuUDS), 
 	._cpuLDS(_cpuLDS), 
@@ -1479,6 +1494,14 @@ wire  [7:0] dio_index;
 // word address within the ROM region: slot number, then word offset
 wire [20:0] dio_rom_addr  = {1'b0, dio_index[7:6], dio_addr[17:0]};
 wire [20:0] rom_read_addr = {1'b0, romSlot,        memoryAddr[18:1]};
+
+// PMU firmware (6K) as boot3.rom, ioctl index $C0. The download still also
+// lands in SDRAM ROM slot 3, which nothing reads on the Portable. While it
+// loads, and with no file at all, the PMU keeps the 68000 in reset.
+wire pmu_rom_load = dio_download && dio_index == 8'hC0;
+assign pmu_rom_wr = ioctl_write && pmu_rom_load && ioctl_addr[24:13] == 12'd0;
+always @(posedge clk_sys)
+	pmu_reset <= ~pll_locked || status[0] || buttons[1] || RESET || pmu_rom_load;
 
 // good floppy image sizes are 819200 bytes and 409600 bytes; a MOOF image
 // of either kind counts by its INFO disk type (the loader's media_ds)

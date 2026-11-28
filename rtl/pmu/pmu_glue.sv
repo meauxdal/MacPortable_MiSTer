@@ -1,0 +1,132 @@
+//
+// pmu_glue.sv -- the Power Manager (m50753.sv) and its wiring to the rest
+// of the Portable, as MAME's macprtb driver connects it (see docs/pmu.md).
+//
+// VIA side: port A is an 8-bit bus shared with PMU port 2, PB0 is PMREQ/
+// to the PMU, PB1 reads PMACK/, CA2 takes the PMU's one-second clock and
+// CB1 its PMINT/. The 68000 runs only while the PMU drives P3 bit 1 high;
+// low holds it in reset, which also turns the ROM overlay back on.
+//
+// The PMU's own reset is separate from the Mac's: a 68000 RESET
+// instruction or a VIA reset must not touch it. Only the MiSTer reset and
+// loading its firmware reset it. Its RAM (the PRAM and clock) is not
+// cleared by reset, as on the real part.
+//
+// Not wired yet: ADB devices (the line only reads back the PMU's own
+// output), the 60 Hz key scan, the battery A/D (reads $FF, as MAME), the
+// reset/interrupt switch (INT2), and the power rails on P0.
+//
+
+module pmu_glue
+(
+	input  wire        clk,          // 31.3344 MHz
+	input  wire        reset,        // MiSTer reset or firmware load
+
+	// firmware load from the ioctl bus: one 16-bit word per strobe, low
+	// byte at the even address; byte addresses 0-$17FF = PMU $E800-$FFFF
+	input  wire        rom_wr,
+	input  wire [12:0] rom_addr,
+	input  wire [15:0] rom_data,
+
+	// VIA port A <-> PMU port 2
+	input  wire [7:0]  via_pa_o,
+	input  wire [7:0]  via_pa_oe,
+	output wire [7:0]  via_pa_i,
+
+	// handshake
+	input  wire        pmreq_n,      // VIA PB0
+	output wire        pmack_n,      // VIA PB1
+	output wire        pmint_n,      // VIA CB1
+	output wire        onesec,       // VIA CA2
+
+	input  wire        tick60,       // 60.15 Hz, rising edge = INT1
+	input  wire        anykey,       // a key is down: wakes the PMU
+
+	output wire        cpu_run,      // 0 = hold the 68000 in reset
+	output wire        disp_blank,   // 1 = backlight / display off
+	output wire [7:0]  power         // P0 pins, for later (SYS_PWR/ = 7)
+);
+
+	// -------------------------------------------------------------------
+	// firmware load: split each word into two byte writes
+
+	reg        hi_pending = 1'b0;
+	reg [12:0] hi_addr;
+	reg  [7:0] hi_data;
+	reg        pmu_rom_wr;
+	reg [12:0] pmu_rom_addr;
+	reg  [7:0] pmu_rom_data;
+
+	always @(posedge clk) begin
+		pmu_rom_wr <= 1'b0;
+		if (rom_wr) begin
+			pmu_rom_wr   <= rom_addr < 13'h1800;
+			pmu_rom_addr <= {rom_addr[12:1], 1'b0};
+			pmu_rom_data <= rom_data[7:0];
+			hi_pending   <= 1'b1;
+			hi_addr      <= {rom_addr[12:1], 1'b1};
+			hi_data      <= rom_data[15:8];
+		end else if (hi_pending) begin
+			pmu_rom_wr   <= hi_addr < 13'h1800;
+			pmu_rom_addr <= hi_addr;
+			pmu_rom_data <= hi_data;
+			hi_pending   <= 1'b0;
+		end
+	end
+
+	// -------------------------------------------------------------------
+	// the PMU
+
+	wire [7:0] p0_out, p1_out, p2_out, p3_out;
+	wire [7:0] p0_dir, p1_dir, p2_dir, p3_dir;
+	wire [3:0] p4_out, p4_dir;
+
+	// pins that neither side drives float high
+	wire [7:0] pmu_p2 = (p2_out | ~p2_dir);
+	wire [7:0] via_pa = (via_pa_o | ~via_pa_oe);
+	wire [7:0] p2_bus = pmu_p2 & via_pa;
+
+	wire [7:0] p3_pin = p3_out | ~p3_dir;
+	wire [3:0] p4_pin = p4_out | ~p4_dir;
+
+	// ADB is open collector; with no devices yet it reads back P4 bit 0
+	wire adb_line = p4_pin[0];
+
+	m50753 pmu
+	(
+		.clk        ( clk ),
+		.reset      ( reset ),
+
+		.rom_wr     ( pmu_rom_wr ),
+		.rom_addr   ( pmu_rom_addr ),
+		.rom_data   ( pmu_rom_data ),
+
+		.p0_in      ( 8'hFF ),
+		.p1_in      ( {4'b0000, 1'b1, 1'b0, anykey, 1'b0} ),  // 3: on charger
+		.p2_in      ( p2_bus ),
+		.p3_in      ( {pmreq_n, 7'h7F} ),
+		.p4_in      ( {2'b11, adb_line, 1'b1} ),
+		.p0_out     ( p0_out ), .p1_out ( p1_out ), .p2_out ( p2_out ),
+		.p3_out     ( p3_out ), .p4_out ( p4_out ),
+		.p0_dir     ( p0_dir ), .p1_dir ( p1_dir ), .p2_dir ( p2_dir ),
+		.p3_dir     ( p3_dir ), .p4_dir ( p4_dir ),
+		.in_port    ( 8'h20 ),    // bit 5 high: no target disk mode
+		.ad_channel (  ),
+		.ad_value   ( 8'hFF ),
+		.int1       ( tick60 ),
+		.int2       ( 1'b0 ),
+		.cycle_ce   (  )
+	);
+
+	assign via_pa_i   = p2_bus;
+	assign onesec     = p3_pin[4];
+	assign pmint_n    = p3_pin[5];
+	assign pmack_n    = p3_pin[6];
+
+	// reset is held unless the PMU actively drives the line high
+	assign cpu_run    = p3_dir[1] & p3_out[1];
+
+	assign disp_blank = ~p4_pin[2];
+	assign power      = p0_out | ~p0_dir;
+
+endmodule

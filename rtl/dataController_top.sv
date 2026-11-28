@@ -12,6 +12,13 @@ module dataController_top(
 	input machineType, // 0 - Mac Plus, 1 - Mac SE
 	input turbo,			// 16 MHz CPU; scales the IWM read-latch clear
 	input _systemReset,
+	// Power Manager: its own reset (MiSTer reset, firmware load) and the
+	// firmware download; see rtl/pmu/pmu_glue.sv
+	input pmuReset,
+	input pmuRomWr,
+	input [12:0] pmuRomAddr,
+	input [15:0] pmuRomData,
+	output dispBlank,
 
 	// 68000 CPU control:
 	output _cpuReset,
@@ -234,7 +241,9 @@ module dataController_top(
 			resetDelay <= resetDelay - 1'b1;
 		end
 	end
-	assign _cpuReset = isResetting ? 1'b0 : 1'b1;
+	// the PMU holds the 68000 in reset until it powers the Mac on
+	wire pmuCpuRun;
+	assign _cpuReset = !isResetting && pmuCpuRun;
 	
 	// interconnects
 	wire SEL;
@@ -255,10 +264,11 @@ module dataController_top(
 	wire [7:0] scsiDataOut;
 	wire mouseX1, mouseX2, mouseY1, mouseY2, mouseButton;
 	
-	// interrupt control
-	assign _cpuIPL = 
-		!_viaIrq?3'b110:
+	// interrupt control: SCC (and later the ASC) at level 2 over the VIA at
+	// level 1, as MAME's macprtb field_interrupts
+	assign _cpuIPL =
 		!_sccIrq?3'b101:
+		!_viaIrq?3'b110:
 		3'b111;
 		
 
@@ -310,15 +320,8 @@ module dataController_top(
 		.sd_buff_wr(sd_buff_wr)
 	);
 
-	// one-second tick to VIA CA2 from clk_sys, as the RTC's own crystal;
-	// 60 VBLs would gain 0.25% at 60.147 Hz
-	localparam [24:0] ONE_SEC = 25'd31_334_400;	// clk32 = clk_sys
-	reg [24:0] secCount = 25'd0;
-	always @(posedge clk32)
-		secCount <= (secCount == ONE_SEC - 1'd1) ? 25'd0 : secCount + 1'd1;
-	wire onesec = secCount >= ONE_SEC - ONE_SEC / 60;
-
-	// ROM overlay: on at reset, off at the first ROM access at $9xxxxx
+	// ROM overlay: on at reset (including while the PMU holds the 68000 in
+	// reset), off at the first ROM access at $9xxxxx
 	reg  romOverlay;
 	always @(posedge clk32) begin
 		if (!_cpuReset)
@@ -338,18 +341,56 @@ module dataController_top(
 
 	assign _viaIrq = ~viaIrq;
 
-	//port A
-	assign via_pa_i = {sccWReq, ~via_pa_oe[6:0] | via_pa_o[6:0]};
-	assign snd_vol = ~via_pa_oe[2:0] | via_pa_o[2:0];
-	assign snd_alt = machineType ? 1'b0 : ~(~via_pa_oe[3] | via_pa_o[3]);
-	assign driveSel = machineType ? ~via_pa_oe[4] | via_pa_o[4] : 1'b1;
-	assign memoryOverlayOn = romOverlay;
-	assign SEL = ~via_pa_oe[5] | via_pa_o[5];
-	assign vid_alt = ~via_pa_oe[6] | via_pa_o[6];
+	// Portable VIA wiring (MAME macprtb): port A is the PMU data bus, port
+	// B carries the PMU handshake and the floppy head select. The Plus
+	// PWM sound, alternate buffers and drive select it used to drive are
+	// gone: the Portable's sound is the ASC (not yet implemented), so the
+	// old sound path is muted.
+	wire pmreq_n = ~via_pb_oe[0] | via_pb_o[0];
+	wire pmack_n, pmint_n, onesec;
 
-	//port B
-	assign via_pb_i = {1'b1, {3{machineType}} | {_hblank, mouseY2, mouseX2}, machineType ? _ADBint : mouseButton, 2'b11, rtcdat_o};
-	assign snd_ena = ~via_pb_oe[7] | via_pb_o[7];
+	//port A: from pmu_glue below
+	assign snd_vol = 3'd0;
+	assign snd_alt = 1'b0;
+	assign driveSel = 1'b1;
+	assign memoryOverlayOn = romOverlay;
+	assign vid_alt = 1'b1;
+
+	//port B: 7 SCC write request, 5 HDSEL, 2 reads 1, 1 PMACK/, 0 PMREQ/
+	assign via_pb_i = {sccWReq, 1'b0, SEL, 2'b00, 1'b1, pmack_n, pmreq_n};
+	assign SEL = ~via_pb_oe[5] | via_pb_o[5];
+	assign snd_ena = 1'b0;
+
+	// "any key down" for the PMU, from the PS/2 key events, until the
+	// keyboard moves behind the PMU's ADB
+	reg anykey = 1'b0;
+	reg ps2_key_toggle = 1'b0;
+	always @(posedge clk32) begin
+		ps2_key_toggle <= ps2_key[10];
+		if (ps2_key[10] != ps2_key_toggle)
+			anykey <= ps2_key[9];
+	end
+
+	pmu_glue pmu
+	(
+		.clk        ( clk32 ),
+		.reset      ( pmuReset ),
+		.rom_wr     ( pmuRomWr ),
+		.rom_addr   ( pmuRomAddr ),
+		.rom_data   ( pmuRomData ),
+		.via_pa_o   ( via_pa_o ),
+		.via_pa_oe  ( via_pa_oe ),
+		.via_pa_i   ( via_pa_i ),
+		.pmreq_n    ( pmreq_n ),
+		.pmack_n    ( pmack_n ),
+		.pmint_n    ( pmint_n ),
+		.onesec     ( onesec ),
+		.tick60     ( !_vblank ),
+		.anykey     ( anykey ),
+		.cpu_run    ( pmuCpuRun ),
+		.disp_blank ( dispBlank ),
+		.power      (  )
+	);
 
 	assign viaDataOut[7:0] = 8'hEF;
 
@@ -380,7 +421,7 @@ module dataController_top(
 		.ca1_i      (_vblank),
 		.ca2_i      (onesec),
 
-		.cb1_i      (kbdclk),
+		.cb1_i      (pmint_n),
 		.cb2_i      (cb2_i),
 		.cb2_o      (cb2_o),
 		.cb2_t      (cb2_t),
@@ -388,9 +429,11 @@ module dataController_top(
 		.irq        (viaIrq)
 	);
 
-	wire _rtccs   = ~via_pb_oe[2] | via_pb_o[2];
-	wire rtcck    = ~via_pb_oe[1] | via_pb_o[1];
-	wire rtcdat_i = ~via_pb_oe[0] | via_pb_o[0];
+	// Plus RTC, cut off from the VIA: the Portable keeps its clock and
+	// PRAM in the PMU's RAM. Kept for the .NVR host port until that moves.
+	wire _rtccs   = 1'b1;
+	wire rtcck    = 1'b0;
+	wire rtcdat_i = 1'b1;
 	wire rtcdat_o;
 
 	rtc pram (
@@ -409,8 +452,9 @@ module dataController_top(
 	);
 
 	wire _ADBint;
-	wire ADBST0 = ~via_pb_oe[4] | via_pb_o[4];
-	wire ADBST1 = ~via_pb_oe[5] | via_pb_o[5];
+	// SE-style VIA ADB, idle: on the Portable ADB belongs to the PMU
+	wire ADBST0 = 1'b1;
+	wire ADBST1 = 1'b1;
 	wire ADBListen;
 
 	reg kbdclk;
@@ -418,7 +462,8 @@ module dataController_top(
 	reg kbd_transmitting, kbd_wait_receiving, kbd_receiving;
 	reg [2:0] kbd_bitcnt;
 
-	wire cb2_i = kbddata_o;
+	// CB2 is the SCSI IRQ on the Portable; ncr5380.sv has no IRQ output yet
+	wire cb2_i = 1'b1;
 	wire cb2_o, cb2_t;
 	wire kbddat_i = ~cb2_t | cb2_o;
 	reg kbddata_o;
