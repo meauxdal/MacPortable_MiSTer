@@ -82,22 +82,21 @@ localparam CONF_STR = {
 	// Sampled at insert; toggling it only affects the next mount
 	"D3O9,Floppy Write Protect,Off,On;",
 	"-;",
-	// D0: greyed out on a model with no SCSI bus (status_menumask bit 0)
-	"D0SC0,IMGVHD,SCSI disk (ID 6);",
-	"D0SC1,IMGVHD,SCSI disk (ID 5);",
+	"SC0,IMGVHD,SCSI disk (ID 6);",
+	"SC1,IMGVHD,SCSI disk (ID 5);",
 	// SCSI ID 3: data CDs and audio CDs alike. CUE/BIN/CHD/TOAST are
 	// flattened host-side by Main_MiSTer's support/mac to 2048-byte sectors;
 	// audio tracks are played by rtl/cd_audio.sv. The extension list must
 	// match MacLC.sv's.
-	"D0SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
+	"SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	// Apple HD20 on the external floppy port, a hard disk image like SCSI
 	"D3SC5,IMGVHD,HD20;",
 	"-;",
-	// Model, CPU and Memory are sampled at reset; Speed applies live.
-	// Three bits for six models.
-	"O13,Model,Plus,SE,512K,128K,512Ke,SE FDHD;",
+	// CPU and Memory are sampled at reset; Speed applies live. Memory is
+	// the 1 MB on the board plus an expansion card, up to 9 MB (MAME's
+	// macprtb RAM options); bits 1-4, where the Plus model list was.
 	"ODE,CPU,68000,68010,68020;",
-	"D1O4,Memory,1MB,4MB;",
+	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
 	"O5,Speed,8MHz,16MHz;",
 	"-;",
 
@@ -119,10 +118,10 @@ localparam CONF_STR = {
 	// config left set would fire at every core load
 	"P2RK,Clear PRAM and reset;",
 	"P2-;",
-	"D0P2OI,CD-ROM drive,Enabled,Disabled;",
+	"P2OI,CD-ROM drive,Enabled,Disabled;",
 	// index 0 = Full: `status` defaults to zero. Independent of the Mac's own
 	// volume, as the drive's knob was
-	"D0P2OFG,CD Volume,Full,3/4,1/2,Off;",
+	"P2OFG,CD Volume,Full,3/4,1/2,Off;",
 	"P2-;",
 	// host mouse counts per Mac count: the Plus counts 180/inch, so cpi/180
 	// is pixel-exact
@@ -137,7 +136,7 @@ localparam CONF_STR = {
 
 	// Menu pages only regroup the items; every status bit is unchanged, so
 	// saved settings carry over without a config version bump.
-	"v,1;", // [optional] config version 0-99.
+	"v,2;", // [optional] config version 0-99.
 	        // If CONF_STR options are changed in incompatible way, then change version number too,
 			// so all options will get default values on first start.
 	"V,v",`BUILD_DATE
@@ -168,7 +167,7 @@ always @(*) begin
 	endcase
 end
 
-// OSD items unavailable on the selected model; driven beside mac_model below
+// OSD items greyed out; see status_menumask below
 wire [15:0] status_menumask;
 
 ////////////////////   CLOCKS   ///////////////////
@@ -184,9 +183,8 @@ pll pll
 	.locked(pll_locked)
 );
 
-reg       status_mem;
+reg [3:0] status_mem;    // Memory index: ramMB - 1
 reg [1:0] status_cpu;
-reg [2:0] status_model;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
 reg       n_reset = 0;
 always @(posedge clk_sys) begin
@@ -200,9 +198,8 @@ always @(posedge clk_sys) begin
 		end
 		else if(rst_cnt) begin
 			rst_cnt    <= rst_cnt - 1'd1;
-			status_mem <= status[4];
+			status_mem <= status[4:1];
 			status_cpu <= status[14:13];
-			status_model <= status[3:1];
 		end
 		else begin
 			n_reset <= 1;
@@ -475,47 +472,14 @@ assign AUDIO_MIX = 0;
 
 
 
-// The model selection becomes hardware straps in one place; see rtl/mac_model.v.
-wire [1:0] configROMSize;
-wire       scsiPresent;   // 1 = this model has a SCSI bus; see rtl/mac_model.v
-wire [1:0] configRAMSize;
-wire       machineType;
-wire [1:0] romSlot;
-wire       drive800k;
-wire       seFDHD;
-
-mac_model mac_model
-(
-	.model         ( status_model  ),
-	.mem_big       ( status_mem    ),
-	.configROMSize ( configROMSize ),
-	.scsiPresent   ( scsiPresent   ),
-	.configRAMSize ( configRAMSize ),
-	.machineType   ( machineType   ),
-	.romSlot       ( romSlot       ),
-	.drive800k     ( drive800k     ),
-	.seFDHD        ( seFDHD        ),
-	.ramSoldered   (               )
-);
-
-// menu mask from the live status bits, so greying follows the selection
-wire menu_scsiPresent;
-wire menu_ramSoldered;
-wire menu_seFDHD;
-
-mac_model mac_model_menu
-(
-	.model         ( status[3:1]       ),
-	.mem_big       ( 1'b0              ),
-	.configROMSize (                   ),
-	.scsiPresent   ( menu_scsiPresent  ),
-	.configRAMSize (                   ),
-	.machineType   (                   ),
-	.romSlot       (                   ),
-	.drive800k     (                   ),
-	.seFDHD        ( menu_seFDHD      ),
-	.ramSoldered   ( menu_ramSoldered  )
-);
+// One machine, so the old model straps are constants. machineType 1 keeps
+// the SE-side paths (cpu_wait slots, ADB-style keyboard code) until those
+// are reworked for the Portable. The Portable's floppy is a SWIM with an
+// FDHD SuperDrive, which is the SE FDHD path (fdhd_swim.v).
+wire       machineType = 1'b1;
+wire       drive800k   = 1'b1;
+wire       seFDHD      = 1'b1;
+wire [1:0] romSlot     = 2'd0;   // boot0.rom, the Mac ROM; boot1.rom is the PMU
 
 /////////////////////////////  PRAM image  /////////////////////////////
 // PRAM persistence, after MacLC.sv. Sector 0 of a .NVR image on slot 6
@@ -789,12 +753,13 @@ end
 // Model, CPU and Memory wait for reset; bit 2 shows "Changes pending" until
 // the reset latches them, or loads a PRAM image mounted from the OSD.
 // Speed, CD and the other options apply live.
-wire osd_pending = (status[3:1]   != status_model) |
-                   (status[14:13] != status_cpu)   |
-                   (status[4]     != status_mem)   |
+wire osd_pending = (status[14:13] != status_cpu)   |
+                   (status[4:1]   != status_mem)   |
                    pram_mount_deferred;
 
-assign status_menumask = {12'd0, menu_seFDHD, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
+// bit 3: the SWIM path is read-only and has no HD20, so Floppy Write
+// Protect and HD20 stay greyed out
+assign status_menumask = {12'd0, 1'b1, osd_pending, 2'b00};
 			  
 //
 // Serial Ports
@@ -861,7 +826,8 @@ wire selectVRAM, selectASC, selectPDSID, selectNone;
 
 // Installed RAM in megabytes. The OSD Memory option still offers the Plus
 // sizes, so 1MB/4MB until it gets the Portable's 1-9MB choices.
-wire [3:0] ramMB = (configRAMSize == 2'b11) ? 4'd4 : 4'd1;
+// 1-9 MB; a stale index past 9MB counts as 9MB
+wire [3:0] ramMB = (status_mem > 4'd8) ? 4'd9 : status_mem + 4'd1;
 wire        scsi_bus_hold; // SCSI pseudo-DMA back-pressure, see ncr5380.sv
 wire [15:0] dataControllerDataOut;
 
@@ -1242,7 +1208,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.insertDisk({dsk_ext_ins, dsk_int_ins}),
 	.img800k({dsk_ext_ds, dsk_int_ds}),
 	.diskTags({ldr_ext_tags, ldr_int_tags}),
-	// the drive mechanism, from mac_model
+	// the drive mechanism: double-sided
 	.drive800k(drive800k),
 	// medium sidedness from each floppy_loader
 	.mediaSides({ldr_ext_media_ds, ldr_int_media_ds}),
@@ -1495,10 +1461,10 @@ wire  [7:0] dio_index;
 wire [20:0] dio_rom_addr  = {1'b0, dio_index[7:6], dio_addr[17:0]};
 wire [20:0] rom_read_addr = {1'b0, romSlot,        memoryAddr[18:1]};
 
-// PMU firmware (6K) as boot3.rom, ioctl index $C0. The download still also
-// lands in SDRAM ROM slot 3, which nothing reads on the Portable. While it
-// loads, and with no file at all, the PMU keeps the 68000 in reset.
-wire pmu_rom_load = dio_download && dio_index == 8'hC0;
+// PMU firmware (6K) as boot1.rom, ioctl index $40. The download still also
+// lands in SDRAM ROM slot 1, which nothing reads. While it loads, and with
+// no file at all, the PMU keeps the 68000 in reset.
+wire pmu_rom_load = dio_download && dio_index == 8'h40;
 assign pmu_rom_wr = ioctl_write && pmu_rom_load && ioctl_addr[24:13] == 12'd0;
 always @(posedge clk_sys)
 	pmu_reset <= ~pll_locked || status[0] || buttons[1] || RESET || pmu_rom_load;

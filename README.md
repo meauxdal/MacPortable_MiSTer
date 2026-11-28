@@ -24,6 +24,17 @@ See [docs/memory-map.md](docs/memory-map.md).
 2. Power Manager (the ROM waits on it early in boot).
 3. Video, then floppy, SCSI and sound.
 
+## Setup
+
+Copy two files to `games/MacPortable` on the SD card:
+
+| File | Contents |
+| --- | --- |
+| `boot0.rom` | the Mac ROM: Portable `96CA3846`, or backlit/PowerBook 100 `96645F9C` (256K) |
+| `boot1.rom` | the Power Manager firmware, `PMU - Macintosh Portable, PowerBook 100.bin` (6K) |
+
+There's no power switch: after a core load or reset, press a key to turn the Portable on.
+
 ## Reference material (not in git)
 
 - `schematics/`: Apple logic board schematic 050-0219 rev C (19 sheets, scanned) and a KiCad redraw of the M5126 RAM card logic.
