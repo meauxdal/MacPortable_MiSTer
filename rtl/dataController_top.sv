@@ -70,7 +70,7 @@ module dataController_top(
 	 
 	// mouse:
 	input [24:0] ps2_mouse,
-	input [4:0] mouseDiv,   // host counts per Mac count, see rtl/ps2_mouse.v
+	input [4:0] mouseDiv,   // host counts per Plus count, see rtl/adb_bus.sv
 	
 	// serial:
 	input serialIn, 
@@ -263,7 +263,8 @@ module dataController_top(
 	assign dskReadAddrExt = seFDHD ? fdhdReadAddrExt : iwmReadAddrExt;
 	wire [7:0] sccDataOut;
 	wire [7:0] scsiDataOut;
-	wire mouseX1, mouseX2, mouseY1, mouseY2, mouseButton;
+	// SCC DCD A/B carried the Plus mouse; the Portable's trackball is on ADB
+	wire mouseX1 = 1'b0, mouseY1 = 1'b0;
 	
 	// interrupt control: SCC (and later the ASC) at level 2 over the VIA at
 	// level 1, as MAME's macprtb field_interrupts
@@ -362,15 +363,21 @@ module dataController_top(
 	assign SEL = ~via_pb_oe[5] | via_pb_o[5];
 	assign snd_ena = 1'b0;
 
-	// "any key down" for the PMU, from the PS/2 key events, until the
-	// keyboard moves behind the PMU's ADB
-	reg anykey = 1'b0;
-	reg ps2_key_toggle = 1'b0;
-	always @(posedge clk32) begin
-		ps2_key_toggle <= ps2_key[10];
-		if (ps2_key[10] != ps2_key_toggle)
-			anykey <= ps2_key[9];
-	end
+	// the ADB keyboard and mouse on the PMU's bit-banged ADB line; "any
+	// key down" goes straight to the PMU, as MAME's keyboard drives it
+	wire adbHost_n, adbDev_n, anykey;
+	adb_bus adb
+	(
+		.clk       ( clk32 ),
+		.reset     ( pmuReset ),
+		.host_n    ( adbHost_n ),
+		.dev_n     ( adbDev_n ),
+		.ps2_key   ( ps2_key ),
+		.ps2_mouse ( ps2_mouse ),
+		.mouseDiv  ( mouseDiv ),
+		.capslock  ( capslock ),
+		.anykey    ( anykey )
+	);
 
 	// OSD "Power on: Automatic": hold "any key down" from 500 to 600 ms after
 	// a PMU reset, once the firmware has settled in its power-off loop
@@ -405,6 +412,8 @@ module dataController_top(
 		.onesec     ( onesec ),
 		.tick60     ( !_vblank ),
 		.anykey     ( anykey | autoKey ),
+		.adb_host_n ( adbHost_n ),
+		.adb_dev_n  ( adbDev_n ),
 		.cpu_run    ( pmuCpuRun ),
 		.disp_blank ( dispBlank ),
 		.power      (  )
@@ -469,144 +478,9 @@ module dataController_top(
 		.guest_wr   (pram_guest_wr)
 	);
 
-	wire _ADBint;
-	// SE-style VIA ADB, idle: on the Portable ADB belongs to the PMU
-	wire ADBST0 = 1'b1;
-	wire ADBST1 = 1'b1;
-	wire ADBListen;
-
-	reg kbdclk;
-	reg [10:0] kbdclk_count;
-	reg kbd_transmitting, kbd_wait_receiving, kbd_receiving;
-	reg [2:0] kbd_bitcnt;
-
 	// CB2 is the SCSI IRQ on the Portable; ncr5380.sv has no IRQ output yet
 	wire cb2_i = 1'b1;
 	wire cb2_o, cb2_t;
-	wire kbddat_i = ~cb2_t | cb2_o;
-	reg kbddata_o;
-	reg  [7:0] kbd_to_mac;
-	reg kbd_data_valid;
-
-	// Keyboard transmitter-receiver
-	always @(posedge clk32) begin
-		if (clk8_en_p) begin
-			if ((kbd_transmitting && !kbd_wait_receiving) || kbd_receiving) begin
-				kbdclk_count <= kbdclk_count + 1'd1;
-				if (kbdclk_count == (machineType ? 8'd80 : 12'd1300)) begin // ~165usec - Mac Plus / faster - ADB
-					kbdclk <= ~kbdclk;
-					kbdclk_count <= 0;
-					if (kbdclk) begin 
-						// shift before the falling edge
-						if (kbd_transmitting) kbd_out_data <= { kbd_out_data[6:0], kbddat_i };
-						if (kbd_receiving) kbddata_o <= kbd_to_mac[7-kbd_bitcnt];
-					end
-				end
-			end else begin
-				kbdclk_count <= 0;
-				kbdclk <= 1;
-			end
-		end
-	end
-
-	// Keyboard control
-	//
-	// kbd_wait_timer bounds the wait for the Mac to raise the data line after
-	// a command. Without it, a Mac that starts a new command instead (all
-	// commands have MSB 0, so the line just stays low) or a garbled command
-	// that ps2_kbd never answers leaves both sides waiting forever: keys die
-	// until a Mac reset. A real keyboard can't wedge like this; its 8021 sits
-	// behind a 74LS123 watchdog (~56 ms) that resets it to idle. We allow
-	// 2^21 clk8 ticks (~262 ms), restarted when the reply is ready, which
-	// covers ps2_kbd's ~131 ms inquiry timeout. After the abort, a line held
-	// low starts the next command as usual.
-	reg [20:0] kbd_wait_timer;
-	always @(posedge clk32) begin
-		reg kbdclk_d;
-		reg ADBListenD;
-		if (!_cpuReset) begin
-			kbd_bitcnt <= 0;
-			kbd_transmitting <= 0;
-			kbd_wait_receiving <= 0;
-			kbd_data_valid <= 0;
-			kbd_wait_timer <= 0;
-			ADBListenD <= 0;
-		end else if (clk8_en_p) begin
-			if (kbd_in_strobe && !machineType) begin
-				kbd_to_mac <= kbd_in_data;
-				kbd_data_valid <= 1;
-			end
-
-			if (adb_dout_strobe && machineType) begin
-				kbd_to_mac <= adb_dout;
-				kbd_receiving <= 1;
-			end
-
-			kbd_out_strobe <= 0;
-			adb_din_strobe <= 0;
-			kbdclk_d <= kbdclk;
-
-			// Only the Macintosh can initiate communication over the keyboard lines. On
-			// power-up of either the Macintosh or the keyboard, the Macintosh is in
-			// charge, and the external device is passive. The Macintosh signals that it's
-			// ready to begin communication by pulling the keyboard data line low.
-			if (!machineType && !kbd_transmitting && !kbd_receiving && !kbddat_i) begin
-				kbd_transmitting <= 1;
-				kbd_bitcnt <= 0;
-			end
-
-			// ADB transmission start
-			if (machineType && !kbd_transmitting && !kbd_receiving) begin
-				ADBListenD <= ADBListen;
-				if (!ADBListenD && ADBListen) begin
-					kbd_transmitting <= 1;
-					kbd_bitcnt <= 0;
-				end
-			end
-
-			// The last bit of the command leaves the keyboard data line low; the
-			// Macintosh then indicates it's ready to receive the keyboard's response by
-			// setting the data line high. 
-			if (kbd_wait_receiving && kbddat_i && kbd_data_valid) begin
-				kbd_wait_receiving <= 0;
-				kbd_receiving <= 1;
-				kbd_transmitting <= 0;
-			end
-
-			// Give up on a Mac that never asks for the reply (see above)
-			if (!kbd_wait_receiving || kbd_in_strobe)
-				kbd_wait_timer <= 0;
-			else if (&kbd_wait_timer) begin
-				kbd_wait_receiving <= 0;
-				kbd_transmitting <= 0;
-				kbd_data_valid <= 0;
-				kbd_bitcnt <= 0;
-			end else
-				kbd_wait_timer <= kbd_wait_timer + 1'd1;
-
-			// send/receive bits at rising edge of the keyboard clock
-			if (~kbdclk_d & kbdclk) begin
-				kbd_bitcnt <= kbd_bitcnt + 1'd1;
-
-				if (kbd_bitcnt == 3'd7) begin
-					if (kbd_transmitting) begin
-						if (!machineType) begin
-							kbd_out_strobe <= 1;
-							kbd_wait_receiving <= 1;
-						end else begin
-							adb_din_strobe <= 1;
-							adb_din <= kbd_out_data;
-							kbd_transmitting <= 0;
-						end
-					end
-					if (kbd_receiving) begin
-						kbd_receiving <= 0;
-						kbd_data_valid <= 0;
-					end
-				end
-			end
-		end
-	end
 
 	// IWM
 	iwm i(
@@ -735,58 +609,4 @@ module dataController_top(
 		.loadPixels(loadPixels), 
 		.pixelOut(pixelOut));
 	
-	// Mouse
-	ps2_mouse mouse(
-		.clk(clk32),
-		.ce(clk8_en_p),
-		.reset(~_cpuReset),
-		.ps2_mouse(ps2_mouse),
-		.div(mouseDiv),
-		.x1(mouseX1),
-		.y1(mouseY1),
-		.x2(mouseX2),
-		.y2(mouseY2),
-		.button(mouseButton));
-
-	wire [7:0] kbd_in_data;
-	wire kbd_in_strobe;
-	reg  [7:0] kbd_out_data;
-	reg  kbd_out_strobe;
-
-	// Keyboard
-	ps2_kbd kbd(
-		.clk(clk32),
-		.ce(clk8_en_p),
-		.reset(~_cpuReset),
-		.ps2_key(ps2_key),
-		.data_out(kbd_out_data),              // data from mac
-		.strobe_out(kbd_out_strobe),
-		.data_in(kbd_in_data),         // data to mac
-		.strobe_in(kbd_in_strobe),
-		.capslock(capslock)
-		);
-		
-	reg  [7:0] adb_din;
-	reg        adb_din_strobe;
-	wire [7:0] adb_dout;
-	wire       adb_dout_strobe;
-
-	adb adb(
-		.clk(clk32),
-		.clk_en(clk8_en_p),
-		.reset(~_cpuReset),
-		.st({ADBST1, ADBST0}),
-		._int(_ADBint),
-		.viaBusy(kbd_transmitting || kbd_receiving),
-		.listen(ADBListen),
-		.adb_din(adb_din),
-		.adb_din_strobe(adb_din_strobe),
-		.adb_dout(adb_dout),
-		.adb_dout_strobe(adb_dout_strobe),
-
-		.ps2_mouse(ps2_mouse),
-		.mouseDiv(mouseDiv),
-		.ps2_key(ps2_key)
-	);
-
 endmodule

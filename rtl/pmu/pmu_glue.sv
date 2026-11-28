@@ -12,8 +12,8 @@
 // loading its firmware reset it. Its RAM (the PRAM and clock) is not
 // cleared by reset, as on the real part.
 //
-// Not wired yet: ADB devices (the line only reads back the PMU's own
-// output), the 60 Hz key scan, the battery A/D (reads $FF, as MAME), the
+// ADB devices sit on P4 (rtl/adb_bus.sv, open collector). Not wired yet:
+// the 60 Hz key scan, the battery A/D (reads $FF, as MAME), the
 // reset/interrupt switch (INT2), and the power rails on P0.
 //
 
@@ -41,6 +41,10 @@ module pmu_glue
 
 	input  wire        tick60,       // 60.15 Hz, rising edge = INT1
 	input  wire        anykey,       // a key is down: wakes the PMU
+
+	// ADB, open collector: the PMU's pin out, the devices' pull-down in
+	output wire        adb_host_n,   // P4 bit 0, 0 = PMU pulls low
+	input  wire        adb_dev_n,    // 0 = a device pulls low
 
 	output wire        cpu_run,      // 0 = hold the 68000 in reset
 	output wire        disp_blank,   // 1 = backlight / display off
@@ -89,8 +93,8 @@ module pmu_glue
 	wire [7:0] p3_pin = p3_out | ~p3_dir;
 	wire [3:0] p4_pin = p4_out | ~p4_dir;
 
-	// ADB is open collector; with no devices yet it reads back P4 bit 0
-	wire adb_line = p4_pin[0];
+	// ADB is open collector: P4 bit 1 reads the wired-AND
+	wire adb_line = p4_pin[0] & adb_dev_n;
 
 	m50753 pmu
 	(
@@ -126,6 +130,7 @@ module pmu_glue
 	// reset is held unless the PMU actively drives the line high
 	assign cpu_run    = p3_dir[1] & p3_out[1];
 
+	assign adb_host_n = p4_pin[0];
 	assign disp_blank = ~p4_pin[2];
 	assign power      = p0_out | ~p0_dir;
 

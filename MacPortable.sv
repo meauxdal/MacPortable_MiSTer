@@ -482,8 +482,7 @@ assign AUDIO_MIX = 0;
 
 
 // One machine, so the old model straps are constants. machineType 1 keeps
-// the SE-side paths (cpu_wait slots, ADB-style keyboard code) until those
-// are reworked for the Portable. The Portable's floppy is a SWIM with an
+// the SE-side cpu_wait slots until they are reworked for the Portable. The Portable's floppy is a SWIM with an
 // FDHD SuperDrive, which is the SE FDHD path (fdhd_swim.v).
 wire       machineType = 1'b1;
 wire       drive800k   = 1'b1;
