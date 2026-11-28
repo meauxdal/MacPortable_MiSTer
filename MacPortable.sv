@@ -100,7 +100,7 @@ localparam CONF_STR = {
 	"OJ,Model,Portable,Backlit/PB100;",
 	"ODE,CPU,68000,68010,68020;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
-	"O5,Speed,8MHz,16MHz;",
+	"O5,Speed,16MHz,8MHz;",
 	"-;",
 
 	// Each page's items follow its header: with all pages expanded (` or
@@ -145,7 +145,8 @@ localparam CONF_STR = {
 	"V,v",`BUILD_DATE
 };
 
-wire status_turbo = status[5];
+// 16 MHz, the Portable's own clock, is index 0 so it is the default
+wire status_turbo = ~status[5];
 
 // OSD Mouse Speed index -> host counts per Mac count
 reg [4:0] mouse_div;
