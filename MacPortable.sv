@@ -93,8 +93,8 @@ localparam CONF_STR = {
 	"D3SC5,IMGVHD,HD20;",
 	"-;",
 	// CPU and Memory are sampled at reset; Speed applies live. Memory is
-	// the 1 MB on the board plus an expansion card, up to 9 MB (MAME's
-	// macprtb RAM options); bits 1-4, where the Plus model list was.
+	// the 1 MB on the board plus an expansion card, up to 9 MB (MAME offers
+	// all but 3 MB); bits 1-4, where the Plus model list was.
 	"ODE,CPU,68000,68010,68020;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
 	"O5,Speed,8MHz,16MHz;",
@@ -136,7 +136,7 @@ localparam CONF_STR = {
 
 	// Menu pages only regroup the items; every status bit is unchanged, so
 	// saved settings carry over without a config version bump.
-	"v,2;", // [optional] config version 0-99.
+	"v,1;", // [optional] config version 0-99.
 	        // If CONF_STR options are changed in incompatible way, then change version number too,
 			// so all options will get default values on first start.
 	"V,v",`BUILD_DATE
