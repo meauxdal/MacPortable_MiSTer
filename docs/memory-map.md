@@ -1,0 +1,56 @@
+# Macintosh Portable memory map
+
+24-bit 68HC000 address space. Sources, in order of weight:
+
+- **ROM**: the Portable ROM `96CA3846` itself. Its start-up code writes the I/O bases into the low-memory globals, which is the most direct evidence there is. Offsets below are ROM file offsets.
+- **Schematic**: Apple 050-0219 rev C (`schematics/portable_m5120.pdf`, sheet numbers given as "sh N").
+- **MAME**: `src/mame/apple/macprtb.cpp` (R. Belmont, BSD-3-Clause), used as a cross-check and for behaviour the ROM doesn't show directly.
+
+Address decode lives inside the CPU GLU (V10D, sh 5). It sees A1-A4, A9, A15-A23, AS, UDS/LDS, R/W and D0-D3, and drives the chip selects (RAMEN, ROM_CS, VIA_EN, SCC_EN, SCSI_CS, SOUND_CS, VIDEO_EN, DELAY_CS, slot selects). The schematic doesn't spell out the decode, so the address values come from the ROM and MAME.
+
+## Map
+
+| Range | Device | Evidence | Notes |
+| --- | --- | --- | --- |
+| `$000000-$8FFFFF` | RAM, up to 9 MB | sh 15-16, MAME | 1 MB on-board static RAM (sh 15/16: 16 × 62256 per byte lane, CS0-15 = one 64 KB block each). The RAM card in J11 and PDS RAM add up to 8 MB more. Static RAM: no refresh. |
+| `$000000-` (overlay) | ROM | ROM vectors, MAME | At reset the ROM appears at 0. The reset vector is `$0090002A`, so the CPU jumps into the `$900000` copy straight away. |
+| `$900000-$93FFFF` | ROM, 256 KB | ROM vectors, MAME | Mirrored through `$9FFFFF` (MAME mirror `$0C0000`). The first ROM read here turns the overlay off and maps RAM at 0 (MAME `rom_switch_r`). |
+| `$F60000-$F6FFFF` | SWIM (floppy) | ROM `$0074A`: `IWM` (`$1E0`) = `$F6E1FF` | Same layout as the Plus/SE: register n at base + n × `$200`, odd byte. |
+| `$F70000-$F7FFFF` | VIA (R65C22) | ROM `$00794`: `VIA` (`$1D4`) = `$F70000` | Register n at base + n × `$200`, even byte (D8-D15). |
+| `$F80000` | Test/diagnostic ROM probe | ROM `$00BDC` | The ROM reads a longword here and jumps into it if it equals `$55AAAA55`. It must read back as something else, and must not hang the bus. Not mapped in MAME. |
+| `$F90000-$F9FFFF` | NCR 5380 SCSI | ROM `$00718`: `SCSIBase` (`$C00`) = `$F90000` | `SCSIDMA` (`$C04`) and `SCSIHsk` (`$C08`) = `$F90200`: pseudo-DMA window. Register n at base + n × `$10`; the ROM at `$00732` clears registers 1-4 at `$F90011-$F90041` (odd byte). |
+| `$FA8000-$FAFFFF` | Video RAM, 32 KB | MAME, ROM literal refs | 640 × 400 × 1 bpp = 32000 bytes. 1 = black. No video registers. |
+| `$FB0000-$FBFFFF` | ASC (Apple Sound Chip) | MAME, ROM literal refs | |
+| `$FC0000-$FCFFFF` | PDS expansion ID | ROM `$02110`, `$0215C`; MAME `config_r` | The ROM reads the odd bytes at `$FC0001-$FC001F` and compares them to a table. MAME returns `$FFFF` (no PDS RAM) below 6 MB and 0 at 6 MB and above. |
+| `$FD0000-$FD7FFF` | SCC read | ROM `$007DC`: `SCCRd` (`$1D8`) = `$FD0000` | |
+| `$FD8000-$FDFFFF` | SCC write | ROM `$007D4`: `SCCWr` (`$1DC`) = `$FD8000` | |
+| `$FE0000` | Delay access | ROM: `tst.w $FE0000` in about a dozen I/O and interrupt paths | Used as a timed dummy access between I/O accesses. Probably the GLU's DELAY_CS (sh 5, also routed to the RAM and PDS connectors). MAME treats it as a no-op. |
+| `$FFFFF0-$FFFFFF` | Interrupt acknowledge | MAME | Autovectored interrupts. |
+
+## Interrupts
+
+From MAME, consistent with the GLU pins on sh 5 (VIAIRQ, ASC/SCC inputs, IPL0/IPL1 outputs):
+
+- IPL 1: VIA.
+- IPL 2: SCC or ASC.
+
+## VIA wiring
+
+From MAME's header comment and the J21 PMGR connector on sh 2:
+
+- Port A: 8-bit data bus to the PMU.
+- Port B: 0 PMU REQ, 1 PMU ACK, 2 VIA_TEST, 3 MODEM, 5 HDSEL, 6 STEREO, 7 SCC REQ.
+- CA1: 60.15 Hz (VBL), CA2: 1-second clock from the PMU, CB1: PMU interrupt (PMINT), CB2: SCSI IRQ.
+
+## Clocks
+
+- CPU: 15.6672 MHz (sh 5 shows the 31.3344 MHz oscillator G1 into the GLU, which divides it by 2).
+- VIA: CPU clock / 20 (783.36 kHz). SCC: CPU / 2. ASC and SWIM: CPU clock.
+- Display: 60.15 Hz, 640 × 400 visible.
+- PMU (M50753): 3.93216 MHz.
+
+## Open questions
+
+- Exact unmapped-access behaviour (bus error or float). Matters for the `$F80000` probe and for RAM sizing.
+- Which RAM sizes the GLU decodes and where the card and PDS RAM sit within `$100000-$8FFFFF`. Read the M5126 RAM card sheet and sh 7 (CS0-15 decode) before building the RAM controller.
+- SCSI pseudo-DMA address bits and DRQ/DTACK handshake (GLU DRQ and DACK pins, sh 5 and sh 9).

@@ -14,6 +14,10 @@ The core starts from MacPlus_MiSTer (meauxdal fork, branch `525`, merged with it
 - Power Manager: a Mitsubishi M50753 (6502-family) microcontroller that owns the keyboard, trackball/ADB, RTC, PRAM, power and sleep. The plan is to run the real 6K firmware on an M50753 core rather than imitate its protocol.
 - Main_MiSTer support: `support/mac/mac.cpp` lists SCSI-family cores by name, so `macportable` must be added there before SCSI disks mount.
 
+## Memory map
+
+See [docs/memory-map.md](docs/memory-map.md).
+
 ## Bring-up order
 
 1. Memory map and decode, ROM running to its start-up self-test.
