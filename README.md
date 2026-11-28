@@ -1,44 +1,21 @@
-# Macintosh Portable for the [MiSTer Board](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
+# Macintosh Portable for [MiSTer](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
 
-Work in progress: a core for the Macintosh Portable (M5120, 1989) and later its backlit revision (M5126).
+A work-in-progress core for the Apple Macintosh Portable (1989), its backlit revision and the PowerBook 100, based on MacPlus_MiSTer. It runs the real Mac ROM and the real Power Manager firmware. It is not yet expected to boot to a desktop.
 
-## Base
+## ROMs
 
-The core starts from MacPlus_MiSTer (meauxdal fork, branch `525`, merged with its history so upstream fixes can still come across). That brings the fx68k/TG68K 68000, VIA, SCC, NCR5380 SCSI, SWIM/FDHD floppy, shared Mac OSD and TV525 output. The original MacPlus readme is kept in [docs/macplus-readme.md](docs/macplus-readme.md).
+Put these files in `/media/fat/games/MacPortable`:
 
-## What the Portable needs beyond the Plus/SE
+| File | ROM | Size | MD5 |
+| --- | --- | --- | --- |
+| `boot0.rom` | Macintosh Portable, ROM `96CA3846` | 256 KB | `29cbf05694b611b9d340dceabc91600a` |
+| `boot1.rom` | Macintosh Portable (backlit) / PowerBook 100, ROM `96645F9C` | 256 KB | `dd390f7c86a730caac46fd522f8b2665` |
+| `boot2.rom` | Power Manager (PMU) firmware, Portable / PowerBook 100 | 6 KB | `984fdc07ffdeeddd444ac3e8560835a3` |
 
-- 68HC000 at 16 MHz and the Portable memory map: static RAM (no refresh), 256K ROM, expansion RAM card and PDS slot decode.
-- 640x400 1-bit LCD video.
-- Apple Sound Chip (ASC), to be taken from MacLC_MiSTer.
-- Power Manager: a Mitsubishi M50753 (6502-family) microcontroller that owns the keyboard, trackball/ADB, RTC, PRAM, power and sleep. The core runs the real 6K firmware on an M50753 model; see [docs/pmu.md](docs/pmu.md).
-- Main_MiSTer support: `support/mac/mac.cpp` lists SCSI-family cores by name, so `macportable` must be added there before SCSI disks mount.
+`boot2.rom` is always needed. Of the other two, you only need the one for the model picked in the OSD (Model: Portable uses `boot0.rom`, Backlit/PB100 uses `boot1.rom`).
 
-## Memory map
+## Use
 
-See [docs/memory-map.md](docs/memory-map.md).
+The Portable has no power switch: after loading the core, press a key to turn it on. To skip that, set OSD "Power on" to Automatic.
 
-## Bring-up order
-
-1. Memory map and decode, ROM running to its start-up self-test.
-2. Power Manager (the ROM waits on it early in boot).
-3. Video, then floppy, SCSI and sound.
-
-## Setup
-
-Copy these files to `games/MacPortable` on the SD card:
-
-| File | Contents | Used by |
-| --- | --- | --- |
-| `boot0.rom` | v1 Mac ROM `96CA3846` (256K) | Model: Portable (M5120) |
-| `boot1.rom` | v2 Mac ROM `96645F9C` (256K) | Model: Backlit/PB100 (backlit Portable M5126, PowerBook 100) |
-| `boot2.rom` | Power Manager firmware, `PMU - Macintosh Portable, PowerBook 100.bin` (6K) | both |
-
-Only the ROM for the selected model is needed, plus `boot2.rom`.
-
-There's no power switch: after a core load or reset, press a key to turn the Portable on. To skip that, set OSD "Power on" to Automatic.
-
-## Reference material (not in git)
-
-- `schematics/`: Apple logic board schematic 050-0219 rev C (19 sheets, scanned) and a KiCad redraw of the M5126 RAM card logic.
-- `rom/`: Portable ROM `96CA3846` and backlit/PowerBook 100 ROM `96645F9C`. PMU firmware `PMU - Macintosh Portable, PowerBook 100.bin` (6144 bytes).
+Development notes are in [docs/development.md](docs/development.md).
