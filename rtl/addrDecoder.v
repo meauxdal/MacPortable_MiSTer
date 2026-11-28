@@ -1,148 +1,84 @@
-/* 
-	($000000 - $03FFFF) RAM  4MB, or Overlay ROM 4MB
-	
-	($400000 - $4FFFFF) ROM 1MB
-		64K Mac 128K/512K ROM is $400000 - $40FFFF
-		128K Mac 512Ke/Plus ROM is $400000 - $41FFFF
-		If ROM is mirrored when A17 is 1, then SCSI is assumed to be unavailable
-	
-	($580000 - $580FFF) SCSI (Mac Plus only, not implemented here)
-	
-	($600000 - $7FFFFF) Overlay RAM 2MB
-	
-	($9FFFF8 - $BFFFFF) SCC
-		The SCC is on the upper byte of the data bus, so you must use only even-addressed byte reads.
-		When writing, you must use only odd-addressed byte writes (the MC68000 puts your data on both bytes of the bus, so it works correctly). 
-		A byte read of an odd SCC read address tries to reset the entire SCC. 
-		A word access to any SCC address will shift the phase of the computer's high-frequency timing by 128 ns.
-
-		($9FFFF8) SCC read channel B control
-		($9FFFFA) SCC read channel A control
-		($9FFFFC) SCC read channel B data in/out
-		($9FFFFE) SCC read channel A data in/out
-		
-		($BFFFF9) SCC write channel B control
-		($BFFFFB) SCC write channel A control
-		($BFFFFD) SCC write channel B data in/out
-		($BFFFFF) SCC write channel A data in/out
-
-	($DFE1FF - $DFFFFF) IWM
-		The IWM is on the lower byte of the data bus, so use odd-addressed byte accesses only. 
-		The 16 IWM registers are {8'hDF, 8'b111xxxx1, 8'hFF}:
-			0	$0		ph0L		CA0 off (0)
-			1	$200	ph0H		CA0 on (1)
-			2	$400	ph1L		CA1 off (0)
-			3	$600	ph1H		CA1 on (1)
-			4	$800	h2L		CA2 off (0)
-			5	$A00	ph2H		CA2 on (1)
-			6	$C00	ph3L		LSTRB off (low)
-			7	$E00	ph3H		LSTRB on (high)
-			8	$1000	mtrOff	disk enable off
-			9	$1200	mtrOn		disk enable on
-			10	$1400	intDrive	select internal drive
-			11	$1600	extDrive	select external drive
-			12	$1800	q6L		Q6 off
-			13	$1A00	q6H		Q6 on
-			14	$1C00	q7L		Q7 off, read register
-			15	$1E00	q7H		Q7 on, write register
-		
-	($EFE1FE - $EFFFFE) VIA 
-		The VIA is on the upper byte of the data bus, so use even-addressed byte accesses only.
-		The 16 VIA registers are {8'hEF, 8'b111xxxx1, 8'hFE}:
-			0	$0		vBufB		register B
-			1	$200	?????		not used?
-			2	$400	vDirB		register B direction register
-			3	$600	vDirA		register A direction register
-			4	$800	vT1C		timer 1 counter (low-order byte)
-			5	$A00	vT1CH		timer 1 counter (high-order byte)
-			6	$C00	vT1L		timer 1 latch (low-order byte)
-			7	$E00	vT1LH		timer 1 latch (high-order byte)
-			8	$1000	vT2C		timer 2 counter (low-order byte)
-			9	$1200	vT2CH		timer 2 counter (high-order byte)
-			10	$1400	vSR		shift register (keyboard)
-			11	$1600	vACR		auxiliary control register
-			12	$1800	vPCR		peripheral control register
-			13	$1A00	vIFR		interrupt flag register
-			14	$1C00	vIER		interrupt enable register
-			15	$1E00	vBufA		register A
-
-	($F00000 - $F00005) memory phase read test
-
-	($F80000 - $FFFFEF) space for test software
-	
-	($FFFFF0 - $FFFFFF) interrupt vectors
-	
-	Note: This can all be decoded using only the highest 4 address bits, if SCSI, phase read test, and test software are not used.
-	7 other address bits are used by peripherals to determine which register to access:
-		A12-A9 - IWM and VIA
-		A2-A0 - SCC
-	
-*/
+//
+// addrDecoder.v -- Macintosh Portable address decode (the CPU GLU's job on
+// the real board). See docs/memory-map.md for where each base comes from.
+//
+//   $000000-$8FFFFF  RAM, ramMB megabytes from 0 (1-9 MB)
+//   $000000-$03FFFF  ROM overlay while memoryOverlayOn (RAM above it)
+//   $900000-$9FFFFF  ROM, 256K mirrored; any access ends the overlay
+//   $F60000-$F6FFFF  SWIM, register n at +n*$200, odd byte
+//   $F70000-$F7FFFF  VIA, register n at +n*$200, even byte
+//   $F80000-$F8FFFF  diagnostic ROM probe: no device, reads float high
+//   $F90000-$F9FFFF  NCR 5380 SCSI, pseudo-DMA from $F90200
+//   $FA8000-$FAFFFF  video RAM, 32K
+//   $FB0000-$FBFFFF  ASC
+//   $FC0000-$FCFFFF  PDS expansion ID, read only
+//   $FD0000-$FD7FFF  SCC read
+//   $FD8000-$FDFFFF  SCC write
+//   $FE0000-$FEFFFF  delay access: no device
+//   $FFFFF0-$FFFFFF  interrupt acknowledge (decoded from FC, not here)
+//
+// Anything else (including RAM above ramMB) raises selectNone instead.
+//
 
 module addrDecoder(
-	input [1:0] configROMSize,
-	// 1 = this machine has a SCSI bus (rtl/mac_model.v).
-	input scsiPresent,
 	input [23:0] address,
 	input _cpuAS,
 	input memoryOverlayOn,
+	input [3:0] ramMB,          // installed RAM, 1-9 MB
 	output reg selectRAM,
 	output reg selectROM,
-	output reg selectSCSI,
-	output reg selectSCC,
-	output reg selectIWM,
+	output reg selectOverlayOff, // ROM access at $9xxxxx: drop the overlay
+	output reg selectSWIM,
 	output reg selectVIA,
-	output reg selectSEOverlay
+	output reg selectSCSI,
+	output reg selectVRAM,
+	output reg selectASC,
+	output reg selectPDSID,
+	output reg selectSCC,
+	output selectNone           // cycle with no device: reads return $FFFF
 );
+
+	wire as = !_cpuAS;
+
+	// RAM ends at ramMB megabytes; A23-A20 count megabytes
+	wire inRAM = address[23:20] < ramMB;
+	// the overlay covers the 256K ROM image at the bottom of the map
+	wire inOverlay = memoryOverlayOn && address[23:18] == 6'd0;
 
 	always @(*) begin
 		selectRAM = 0;
 		selectROM = 0;
-		selectSCSI = 0;
-		selectSCC = 0;
-		selectIWM = 0;
+		selectOverlayOff = 0;
+		selectSWIM = 0;
 		selectVIA = 0;
-		selectSEOverlay = 0;
-		
-		casez (address[23:20])
-			4'b00??: begin //00 0000 - 3F FFFF
-				if (memoryOverlayOn == 0)
-					selectRAM = !_cpuAS;
-				else begin
-					if (address[23:20] == 0) begin
-						// Mac Plus: repeated images of overlay ROM only extend to $0F0000
-						// Mac 512K: more repeated ROM images at $020000-$02FFFF
-						// Mac SE:   overlay ROM at $00 0000 - $0F FFFF
-						selectROM = !_cpuAS;
-					end
-				end
-			end
-			4'b0100: begin //40 0000 - 4F FFFF
-				// no SCSI: ROM mirrors at A17 = 1, which is what the Plus ROM tests
-				if(configROMSize[1] || address[17] == 1'b0 || !scsiPresent)
-					selectROM = !_cpuAS;
-				selectSEOverlay = !_cpuAS;
-			end
-			4'b0101: begin //50 000 - 5F FFFF
-				if (address[19] && scsiPresent) // 58 000 - 5F FFFF
-					selectSCSI = !_cpuAS;
-				selectSEOverlay = !_cpuAS;
-			end
-			4'b0110: 
-				if (memoryOverlayOn)
-					selectRAM = !_cpuAS;
-			4'b10?1:
-				selectSCC = !_cpuAS;
-			4'b1100: // C0 000 - CF FFF
-				if (!configROMSize[1])
-					selectIWM = !_cpuAS;
-			4'b1101:
-				selectIWM = !_cpuAS;
-			4'b1110:
-				if (address[19]) // E8 000 - EF FFF
-					selectVIA = !_cpuAS;
-			default:
-				; // select nothing
-		endcase
+		selectSCSI = 0;
+		selectVRAM = 0;
+		selectASC = 0;
+		selectPDSID = 0;
+		selectSCC = 0;
+
+		if (address[23:20] == 4'h9) begin
+			selectROM = as;
+			selectOverlayOff = as;
+		end else if (address[23:20] == 4'hF) begin
+			case (address[19:16])
+				4'h6: selectSWIM  = as;
+				4'h7: selectVIA   = as;
+				4'h9: selectSCSI  = as;
+				4'hA: selectVRAM  = as && address[15];
+				4'hB: selectASC   = as;
+				4'hC: selectPDSID = as;
+				4'hD: selectSCC   = as;
+				default: ;   // $F8 probe, $FE delay and the rest: no device
+			endcase
+		end else if (inOverlay) begin
+			selectROM = as;
+		end else if (inRAM) begin
+			selectRAM = as;
+		end
 	end
+
+	assign selectNone = as && !(selectRAM || selectROM || selectSWIM ||
+		selectVIA || selectSCSI || selectVRAM || selectASC || selectPDSID ||
+		selectSCC);
 endmodule

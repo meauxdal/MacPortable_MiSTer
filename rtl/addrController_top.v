@@ -11,9 +11,7 @@ module addrController_top(
 
 	// system config:
 	input turbo,               // 0 = normal, 1 = faster
-	input [1:0] configROMSize,  // 0 = 64K ROM, 1 = 128K ROM, 2 = 256K ROM
-	input scsiPresent,          // 1 = machine has a SCSI bus; see rtl/mac_model.v
-	input [1:0] configRAMSize,	// 0 = 128K, 1 = 512K, 2 = 1MB, 3 = 4MB RAM
+	input [3:0] ramMB,          // installed RAM, 1-9 MB
 
 	// 68000 CPU memory interface:
 	input [23:0] cpuAddr,
@@ -23,7 +21,7 @@ module addrController_top(
 	input _cpuAS,
 	
 	// RAM/ROM:
-	output [22:0] memoryAddr,
+	output [23:0] memoryAddr,
 	output _memoryUDS,
 	output _memoryLDS,	
 	output _romOE,
@@ -37,11 +35,15 @@ module addrController_top(
 	// peripherals:
 	output selectSCSI,
 	output selectSCC,
-	output selectIWM,
+	output selectIWM,          // the Portable's SWIM, at $F6xxxx
 	output selectVIA,
 	output selectRAM,
 	output selectROM,
-	output selectSEOverlay,
+	output selectOverlayOff,
+	output selectVRAM,
+	output selectASC,
+	output selectPDSID,
+	output selectNone,
 	
 	// video:
 	output hsync,
@@ -172,36 +174,14 @@ module addrController_top(
 	
 	assign _memoryUDS = cpuBusControl ? _cpuUDS : 1'b0;
 	assign _memoryLDS = cpuBusControl ? _cpuLDS : 1'b0;
-	wire [21:0] addrMux = sndReadAck ? audioAddr : videoBusControl ? videoAddr : cpuAddr[21:0];
-	wire [21:0] macAddr;
-	assign macAddr[15:0] = addrMux[15:0];
+	wire [23:0] addrMux = sndReadAck ? {2'b00, audioAddr} :
+	                      videoBusControl ? {2'b00, videoAddr} : cpuAddr;
 
-	// video and sound always addresses ram
-	wire ram_access = (cpuBusControl && selectRAM) || videoBusControl || sndReadAck;
+	// ROM: one 256K image, mirrored through $900000-$9FFFFF and the overlay.
+	// RAM: linear from 0; the decoder keeps CPU accesses below ramMB.
 	wire rom_access = (cpuBusControl && selectROM);
-	
-	// simulate smaller RAM/ROM sizes
-	assign macAddr[16] = rom_access && configROMSize == 2'b00 ? 1'b0 :     // force A16 to 0 for 64K ROM access
-									addrMux[16]; 
-	// the 64K ROM image sits at offset 0 of its slot, so A17 is forced to 0
-	assign macAddr[17] = ram_access && configRAMSize == 2'b00 ? 1'b0 :   // force A17 to 0 for 128K RAM access
-									rom_access && configROMSize == 2'b01 ? 1'b0 :  // force A17 to 0 for 128K ROM access
-									rom_access && configROMSize == 2'b00 ? 1'b0 :  // force A17 to 0 for 64K ROM access (image sits at its slot's offset 0)
-									addrMux[17]; 
-	assign macAddr[18] = ram_access && configRAMSize == 2'b00 ? 1'b0 :   // force A18 to 0 for 128K RAM access
-	                     rom_access && configROMSize != 2'b11 ? 1'b0 : // force A18 to 0 for 64K/128K/256K ROM access
-									addrMux[18]; 
-	assign macAddr[19] = ram_access && configRAMSize[1] == 1'b0 ? 1'b0 : // force A19 to 0 for 128K or 512K RAM access
-									rom_access ? 1'b0 : 								   // force A19 to 0 for ROM access
-									addrMux[19]; 
-	assign macAddr[20] = ram_access && configRAMSize != 2'b11 ? 1'b0 :   // force A20 to 0 for all but 4MB RAM access
-									rom_access ? 1'b0 : 								   // force A20 to 0 for ROM access
-									addrMux[20]; 
-	assign macAddr[21] = ram_access && configRAMSize != 2'b11 ? 1'b0 :   // force A21 to 0 for all but 4MB RAM access
-									rom_access ? 1'b0 : 								   // force A21 to 0 for ROM access
-									addrMux[21]; 
-	
-			
+	wire [23:0] macAddr = rom_access ? {6'd0, addrMux[17:0]} : addrMux;
+
 	// floppy emulation gets extra slots 0 and 1
 	assign dskReadAckInt = (extraBusControl == 1'b1) && (extra_slot_count == 0);
 	assign dskReadAckExt = (extraBusControl == 1'b1) && (extra_slot_count == 1);
@@ -251,18 +231,21 @@ module addrController_top(
 
 	// address decoding
 	addrDecoder ad(
-		.configROMSize(configROMSize),
-		.scsiPresent(scsiPresent),
 		.address(cpuAddr),
 		._cpuAS(_cpuAS),
 		.memoryOverlayOn(memoryOverlayOn),
+		.ramMB(ramMB),
 		.selectRAM(selectRAM),
 		.selectROM(selectROM),
-		.selectSCSI(selectSCSI),
-		.selectSCC(selectSCC),
-		.selectIWM(selectIWM),
+		.selectOverlayOff(selectOverlayOff),
+		.selectSWIM(selectIWM),
 		.selectVIA(selectVIA),
-		.selectSEOverlay(selectSEOverlay));
+		.selectSCSI(selectSCSI),
+		.selectVRAM(selectVRAM),
+		.selectASC(selectASC),
+		.selectPDSID(selectPDSID),
+		.selectSCC(selectSCC),
+		.selectNone(selectNone));
 
 	// video
 	videoTimer vt(

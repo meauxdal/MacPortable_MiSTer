@@ -40,7 +40,13 @@ module dataController_top(
 	input selectSCC,
 	input selectIWM,
 	input selectVIA,
-	input selectSEOverlay,
+	input selectOverlayOff,
+	// decoded but not implemented yet (video RAM, ASC) or no device at all;
+	// see rtl/addrDecoder.v
+	input selectVRAM,
+	input selectASC,
+	input selectPDSID,
+	input selectNone,
 	input _cpuVMA,
 	
 	// RAM/ROM:
@@ -264,6 +270,10 @@ module dataController_top(
 							  selectVIA ? viaDataOut :
 							  selectSCC ? { sccDataOut, 8'hEF } :
 							  selectSCSI ? { scsiDataOut, 8'hEF } :
+							  // no PDS RAM card: the ID reads all ones (MAME config_r);
+							  // empty space reads high, so the $F80000 diagnostic probe
+							  // never sees its $55AAAA55 signature
+							  (selectPDSID || selectNone || selectVRAM || selectASC) ? 16'hFFFF :
 							  (cpuBusControl && memoryLatch) ? memoryDataIn : cpu_data;
 	
 	// Memory-side
@@ -308,13 +318,13 @@ module dataController_top(
 		secCount <= (secCount == ONE_SEC - 1'd1) ? 25'd0 : secCount + 1'd1;
 	wire onesec = secCount >= ONE_SEC - ONE_SEC / 60;
 
-	// Mac SE ROM overlay switch
-	reg  SEOverlay;
+	// ROM overlay: on at reset, off at the first ROM access at $9xxxxx
+	reg  romOverlay;
 	always @(posedge clk32) begin
 		if (!_cpuReset)
-			SEOverlay <= 1;
-		else if (selectSEOverlay)
-			SEOverlay <= 0;
+			romOverlay <= 1;
+		else if (selectOverlayOff)
+			romOverlay <= 0;
 	end
 
 	// VIA
@@ -333,7 +343,7 @@ module dataController_top(
 	assign snd_vol = ~via_pa_oe[2:0] | via_pa_o[2:0];
 	assign snd_alt = machineType ? 1'b0 : ~(~via_pa_oe[3] | via_pa_o[3]);
 	assign driveSel = machineType ? ~via_pa_oe[4] | via_pa_o[4] : 1'b1;
-	assign memoryOverlayOn = machineType ? SEOverlay : ~via_pa_oe[4] | via_pa_o[4];
+	assign memoryOverlayOn = romOverlay;
 	assign SEL = ~via_pa_oe[5] | via_pa_o[5];
 	assign vid_alt = ~via_pa_oe[6] | via_pa_o[6];
 

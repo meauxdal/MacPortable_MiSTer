@@ -840,13 +840,18 @@ wire _memoryUDS, _memoryLDS;
 wire videoBusControl;
 wire dioBusControl;
 wire cpuBusControl;
-wire [22:0] memoryAddr;
+wire [23:0] memoryAddr;
 wire [15:0] memoryDataOut;
 wire memoryLatch;
 
 // peripherals
 wire vid_alt, loadPixels, pixelOut, _hblank, _vblank, vid_de, hsync, vsync;
-wire memoryOverlayOn, selectSCSI, selectSCC, selectIWM, selectVIA, selectRAM, selectROM, selectSEOverlay;
+wire memoryOverlayOn, selectSCSI, selectSCC, selectIWM, selectVIA, selectRAM, selectROM, selectOverlayOff;
+wire selectVRAM, selectASC, selectPDSID, selectNone;
+
+// Installed RAM in megabytes. The OSD Memory option still offers the Plus
+// sizes, so 1MB/4MB until it gets the Portable's 1-9MB choices.
+wire [3:0] ramMB = (configRAMSize == 2'b11) ? 4'd4 : 4'd1;
 wire        scsi_bus_hold; // SCSI pseudo-DMA back-pressure, see ncr5380.sv
 wire [15:0] dataControllerDataOut;
 
@@ -927,10 +932,14 @@ always @(posedge clk_sys) begin
 	end
 end
 
-assign      _cpuVPA = (cpuFC == 3'b111) ? 1'b0 : ~(!_cpuAS && cpuAddr[23:21] == 3'b111);
+// VPA: interrupt acknowledge (autovectors) and the VIA's synchronous cycles.
+// The Plus took all of $E00000-$FFFFFF this way; on the Portable that range
+// is every I/O device, so only the VIA keeps it. The real GLU clocks the VIA
+// itself (VIA_CLOCK, CPU/20) and may not use VPA for it at all.
+assign      _cpuVPA = (cpuFC == 3'b111) ? 1'b0 : ~selectVIA;
 // SCSI back-pressure: scsi_bus_hold stretches a pseudo-DMA access the target
 // cannot serve yet (see ncr5380.sv); bounded by the target's io-stall watchdog
-assign      _cpuDTACK = ~(!_cpuAS && cpuAddr[23:21] != 3'b111) | (status_turbo & !turbo_dtack_en) | scsi_bus_hold | cpu_wait_hold;
+assign      _cpuDTACK = ~(!_cpuAS && !selectVIA && cpuFC != 3'b111) | (status_turbo & !turbo_dtack_en) | scsi_bus_hold | cpu_wait_hold;
 
 wire        cpu_en_p      = status_turbo ? clk16_en_p : clk8_en_p;
 wire        cpu_en_n      = status_turbo ? clk16_en_n : clk8_en_n;
@@ -1081,9 +1090,7 @@ addrController_top ac0
 	._cpuRW(_cpuRW),
 	._cpuAS(_cpuAS),
 	.turbo(status_turbo),
-	.configROMSize(configROMSize),
-	.scsiPresent(scsiPresent),
-	.configRAMSize(configRAMSize), 
+	.ramMB(ramMB),
 	.memoryAddr(memoryAddr),
 	.memoryLatch(memoryLatch),
 	._memoryUDS(_memoryUDS),
@@ -1100,7 +1107,11 @@ addrController_top ac0
 	.selectVIA(selectVIA),
 	.selectRAM(selectRAM),
 	.selectROM(selectROM),
-	.selectSEOverlay(selectSEOverlay),
+	.selectOverlayOff(selectOverlayOff),
+	.selectVRAM(selectVRAM),
+	.selectASC(selectASC),
+	.selectPDSID(selectPDSID),
+	.selectNone(selectNone),
 	.hsync(hsync), 
 	.vsync(vsync),
 	._hblank(_hblank),
@@ -1168,7 +1179,11 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.selectSCC(selectSCC),
 	.selectIWM(selectIWM),
 	.selectVIA(selectVIA),
-	.selectSEOverlay(selectSEOverlay),
+	.selectOverlayOff(selectOverlayOff),
+	.selectVRAM(selectVRAM),
+	.selectASC(selectASC),
+	.selectPDSID(selectPDSID),
+	.selectNone(selectNone),
 	.cpuBusControl(cpuBusControl),
 	.videoBusControl(videoBusControl),
 	.memoryDataOut(memoryDataOut),
@@ -1552,7 +1567,7 @@ wire dsk_cycle = dskReadAckInt || dskReadAckExt || dskLoadWrEn || dskLoadRdEn;
 wire [24:0] sdram_addr = download_cycle ? (`SDRAM_ROM_BASE  + dio_a[20:0])       :
                          ~_romOE        ? (`SDRAM_ROM_BASE  + rom_read_addr)     :
                          dsk_cycle      ? (`SDRAM_DISK_BASE + memoryAddr[22:1])  :
-                                          (`SDRAM_RAM_BASE  + memoryAddr[21:1]);
+                                          (`SDRAM_RAM_BASE  + memoryAddr[23:1]);
 
 wire [15:0] sdram_din  = download_cycle ? dio_data  : dskLoadWrEn ? slot3_wr_data : memoryDataOut;
 wire  [1:0] sdram_ds   = download_cycle ? 2'b11     : dskLoadWrEn ? slot3_wr_ds    : { !_memoryUDS, !_memoryLDS };
