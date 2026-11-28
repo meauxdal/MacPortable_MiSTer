@@ -11,7 +11,7 @@ The core starts from MacPlus_MiSTer (meauxdal fork, branch `525`, merged with it
 - 68HC000 at 16 MHz and the Portable memory map: static RAM (no refresh), 256K ROM, expansion RAM card and PDS slot decode.
 - 640x400 1-bit LCD video.
 - Apple Sound Chip (ASC), to be taken from MacLC_MiSTer.
-- Power Manager: a Mitsubishi M50753 (6502-family) microcontroller that owns the keyboard, trackball/ADB, RTC, PRAM, power and sleep. The plan is to run the real 6K firmware on an M50753 core rather than imitate its protocol.
+- Power Manager: a Mitsubishi M50753 (6502-family) microcontroller that owns the keyboard, trackball/ADB, RTC, PRAM, power and sleep. The core runs the real 6K firmware on an M50753 model; see [docs/pmu.md](docs/pmu.md).
 - Main_MiSTer support: `support/mac/mac.cpp` lists SCSI-family cores by name, so `macportable` must be added there before SCSI disks mount.
 
 ## Memory map
