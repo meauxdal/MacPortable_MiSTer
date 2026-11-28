@@ -23,4 +23,4 @@ The core starts from MacPlus_MiSTer (meauxdal fork, branch `525`, merged with it
 ## Reference material (not in git)
 
 - `schematics/`: Apple logic board schematic 050-0219 rev C (19 sheets, scanned) and a KiCad redraw of the M5126 RAM card logic.
-- `rom/`: Portable ROM `96CA3846` and backlit/PowerBook 100 ROM `96645F9C`. The PMU firmware (`PMU - Macintosh Portable, PowerBook 100.bin`, 6144 bytes) still needs adding.
+- `rom/`: Portable ROM `96CA3846` and backlit/PowerBook 100 ROM `96645F9C`. PMU firmware `PMU - Macintosh Portable, PowerBook 100.bin` (6144 bytes).

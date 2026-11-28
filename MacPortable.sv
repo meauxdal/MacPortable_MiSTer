@@ -75,7 +75,7 @@ video_freak video_freak
 
 `include "build_id.v" 
 localparam CONF_STR = {
-	"MACPORTABLE;UART115200;",
+	"MacPortable;UART115200;",
 	"S2,DSKIM*MO*DC4,Floppy 1;",
 	"S3,DSKIM*MO*DC4,Floppy 2;",
 	// acts like a disk's write-protect tab. 
