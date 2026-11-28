@@ -92,9 +92,12 @@ localparam CONF_STR = {
 	// Apple HD20 on the external floppy port, a hard disk image like SCSI
 	"D3SC5,IMGVHD,HD20;",
 	"-;",
-	// CPU and Memory are sampled at reset; Speed applies live. Memory is
+	// Model, CPU and Memory are sampled at reset; Speed applies live.
+	// Model picks the Mac ROM: v1 (boot0.rom, Portable M5120) or v2
+	// (boot1.rom, the backlit Portable M5126 and the PowerBook 100). Memory is
 	// the 1 MB on the board plus an expansion card, up to 9 MB (MAME offers
 	// all but 3 MB); bits 1-4, where the Plus model list was.
+	"OJ,Model,Portable,Backlit/PB100;",
 	"ODE,CPU,68000,68010,68020;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
 	"O5,Speed,8MHz,16MHz;",
@@ -183,6 +186,7 @@ pll pll
 	.locked(pll_locked)
 );
 
+reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
 reg [3:0] status_mem;    // Memory index: ramMB - 1
 reg [1:0] status_cpu;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
@@ -199,6 +203,7 @@ always @(posedge clk_sys) begin
 		else if(rst_cnt) begin
 			rst_cnt    <= rst_cnt - 1'd1;
 			status_mem <= status[4:1];
+			status_model <= status[19];
 			status_cpu <= status[14:13];
 		end
 		else begin
@@ -479,7 +484,8 @@ assign AUDIO_MIX = 0;
 wire       machineType = 1'b1;
 wire       drive800k   = 1'b1;
 wire       seFDHD      = 1'b1;
-wire [1:0] romSlot     = 2'd0;   // boot0.rom, the Mac ROM; boot1.rom is the PMU
+// boot0.rom: v1 ROM 96CA3846; boot1.rom: v2 ROM 96645F9C; boot2.rom: PMU
+wire [1:0] romSlot     = {1'b0, status_model};
 
 /////////////////////////////  PRAM image  /////////////////////////////
 // PRAM persistence, after MacLC.sv. Sector 0 of a .NVR image on slot 6
@@ -753,7 +759,8 @@ end
 // Model, CPU and Memory wait for reset; bit 2 shows "Changes pending" until
 // the reset latches them, or loads a PRAM image mounted from the OSD.
 // Speed, CD and the other options apply live.
-wire osd_pending = (status[14:13] != status_cpu)   |
+wire osd_pending = (status[19]    != status_model) |
+                   (status[14:13] != status_cpu)   |
                    (status[4:1]   != status_mem)   |
                    pram_mount_deferred;
 
@@ -1461,10 +1468,10 @@ wire  [7:0] dio_index;
 wire [20:0] dio_rom_addr  = {1'b0, dio_index[7:6], dio_addr[17:0]};
 wire [20:0] rom_read_addr = {1'b0, romSlot,        memoryAddr[18:1]};
 
-// PMU firmware (6K) as boot1.rom, ioctl index $40. The download still also
-// lands in SDRAM ROM slot 1, which nothing reads. While it loads, and with
+// PMU firmware (6K) as boot2.rom, ioctl index $80. The download still also
+// lands in SDRAM ROM slot 2, which nothing reads. While it loads, and with
 // no file at all, the PMU keeps the 68000 in reset.
-wire pmu_rom_load = dio_download && dio_index == 8'h40;
+wire pmu_rom_load = dio_download && dio_index == 8'h80;
 assign pmu_rom_wr = ioctl_write && pmu_rom_load && ioctl_addr[24:13] == 12'd0;
 always @(posedge clk_sys)
 	pmu_reset <= ~pll_locked || status[0] || buttons[1] || RESET || pmu_rom_load;

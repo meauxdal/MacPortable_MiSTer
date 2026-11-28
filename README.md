@@ -26,12 +26,15 @@ See [docs/memory-map.md](docs/memory-map.md).
 
 ## Setup
 
-Copy two files to `games/MacPortable` on the SD card:
+Copy these files to `games/MacPortable` on the SD card:
 
-| File | Contents |
-| --- | --- |
-| `boot0.rom` | the Mac ROM: Portable `96CA3846`, or backlit/PowerBook 100 `96645F9C` (256K) |
-| `boot1.rom` | the Power Manager firmware, `PMU - Macintosh Portable, PowerBook 100.bin` (6K) |
+| File | Contents | Used by |
+| --- | --- | --- |
+| `boot0.rom` | v1 Mac ROM `96CA3846` (256K) | Model: Portable (M5120) |
+| `boot1.rom` | v2 Mac ROM `96645F9C` (256K) | Model: Backlit/PB100 (backlit Portable M5126, PowerBook 100) |
+| `boot2.rom` | Power Manager firmware, `PMU - Macintosh Portable, PowerBook 100.bin` (6K) | both |
+
+Only the ROM for the selected model is needed, plus `boot2.rom`.
 
 There's no power switch: after a core load or reset, press a key to turn the Portable on.
 

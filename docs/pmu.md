@@ -13,7 +13,7 @@ The Portable's Power Manager is a Mitsubishi M50753: a 740-series CPU (a 6502 wi
 
 ## In the core
 
-- Firmware: the 6K `.bin` goes in the core's games folder as `boot1.rom` (ioctl index `$40`), beside the Mac ROM as `boot0.rom`. Without it the PMU never powers the Mac on and the 68000 stays in reset.
+- Firmware: the 6K `.bin` goes in the core's games folder as `boot2.rom` (ioctl index `$80`), beside the v1 and v2 Mac ROMs as `boot0.rom` and `boot1.rom`; both models use the same firmware. Without it the PMU never powers the Mac on and the 68000 stays in reset.
 - Reset: the PMU is reset only by the MiSTer reset (OSD "Apply and reset", the user button, the framework's RESET) and while its firmware loads. A 68000 RESET instruction or a PRAM load doesn't touch it. After a PMU reset it sits in its power-off loop until a key is pressed, as the real machine does after a battery swap.
 - The 68000 runs only while the PMU drives P3 bit 1 high. While the PMU holds it in reset the ROM overlay is back on, and the first ROM access at `$9xxxxx` turns it off.
 - VIA: port A shares a bus with P2 (each side's undriven pins float high). PB0 = PMREQ/ to P3 bit 7, PB1 = PMACK/ from P3 bit 6, PB2 reads 1, PB5 = floppy head select, PB7 = SCC write request. CA1 = 60.15 Hz VBL, CA2 = the PMU's one-second clock (P3 bit 4), CB1 = PMINT/ (P3 bit 5), CB2 = SCSI IRQ (tied high: `ncr5380.sv` has no IRQ output yet).
