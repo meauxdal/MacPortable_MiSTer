@@ -15,6 +15,7 @@ module dataController_top(
 	// Power Manager: its own reset (MiSTer reset, firmware load) and the
 	// firmware download; see rtl/pmu/pmu_glue.sv
 	input pmuReset,
+	input [32:0] pmuTimestamp,
 	input autoPowerOn,	// press "any key" once after a PMU reset
 	input pmuRomWr,
 	input [12:0] pmuRomAddr,
@@ -400,6 +401,7 @@ module dataController_top(
 	(
 		.clk        ( clk32 ),
 		.reset      ( pmuReset ),
+		.timestamp  ( pmuTimestamp ),
 		.rom_wr     ( pmuRomWr ),
 		.rom_addr   ( pmuRomAddr ),
 		.rom_data   ( pmuRomData ),

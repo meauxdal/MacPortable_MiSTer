@@ -21,6 +21,7 @@ module pmu_glue
 (
 	input  wire        clk,          // 31.3344 MHz
 	input  wire        reset,        // MiSTer reset or firmware load
+	input  wire [32:0] timestamp,    // local Unix seconds and MiSTer update toggle
 
 	// firmware load from the ioctl bus: one 16-bit word per strobe, low
 	// byte at the even address; byte addresses 0-$17FF = PMU $E800-$FFFF
@@ -93,6 +94,52 @@ module pmu_glue
 	wire [7:0] p3_pin = p3_out | ~p3_dir;
 	wire [3:0] p4_pin = p4_out | ~p4_dir;
 
+	// MiSTer sends time at core load. Keep it advancing while the PMU waits
+	// for a key and across PMU resets, then snapshot it on SYS_PWR/ assertion.
+	reg        timestamp_toggle = 1'b0;
+	reg        time_valid = 1'b0;
+	reg [24:0] second_divider = 25'd0;
+	reg [31:0] mac_seconds;
+	wire       timestamp_update = timestamp[32] != timestamp_toggle;
+	wire       second_elapsed = second_divider == 25'd31_334_399;
+	wire [31:0] next_second = mac_seconds + 1'b1;
+	always @(posedge clk) begin
+		if (timestamp_update) begin
+			timestamp_toggle <= timestamp[32];
+			time_valid <= 1'b1;
+			second_divider <= 25'd0;
+			mac_seconds <= timestamp[31:0] + 32'd2082844800;
+		end else if (time_valid) begin
+			if (second_elapsed) begin
+				second_divider <= 25'd0;
+				mac_seconds <= next_second;
+			end else begin
+				second_divider <= second_divider + 1'b1;
+			end
+		end
+	end
+
+	// Firmware owns the clock once seeded. Write the four big-endian bytes
+	// only once per assertion, or when the first timestamp arrives during it.
+	reg        clock_seeded = 1'b0;
+	reg [2:0]  clock_bytes_left = 3'd0;
+	reg [31:0] clock_seed;
+	wire       ram_wr = clock_bytes_left != 0;
+	wire       ram_ready;
+	always @(posedge clk) begin
+		if (reset || power[7]) begin
+			clock_seeded <= 1'b0;
+		end else if (!clock_seeded && time_valid && !timestamp_update && !ram_wr) begin
+			clock_seeded <= 1'b1;
+			clock_bytes_left <= 3'd4;
+			clock_seed <= second_elapsed ? next_second : mac_seconds;
+		end
+		if (ram_wr && ram_ready) begin
+			clock_bytes_left <= clock_bytes_left - 1'b1;
+			clock_seed <= {clock_seed[23:0], 8'd0};
+		end
+	end
+
 	// ADB is open collector: P4 bit 1 reads the wired-AND
 	wire adb_line = p4_pin[0] & adb_dev_n;
 
@@ -104,6 +151,10 @@ module pmu_glue
 		.rom_wr     ( pmu_rom_wr ),
 		.rom_addr   ( pmu_rom_addr ),
 		.rom_data   ( pmu_rom_data ),
+		.ram_wr     ( ram_wr ),
+		.ram_addr   ( 8'h29 - {5'd0, clock_bytes_left} ),
+		.ram_data   ( clock_seed[31:24] ),
+		.ram_ready  ( ram_ready ),
 
 		.p0_in      ( 8'hFF ),
 		.p1_in      ( {4'b0000, 1'b1, 1'b0, anykey, 1'b0} ),  // 3: on charger

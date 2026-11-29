@@ -164,7 +164,7 @@ module hps_io #(parameter CONF_STR, CONF_STR_BRAM=0, PS2DIV=0, WIDE=0, VDNUM=1, 
 	output reg [64:0] RTC,
 
 	// Seconds since 1970-01-01 00:00:00
-	output reg [32:0] TIMESTAMP,
+	output reg [32:0] TIMESTAMP = 0,
 
 	// UART flags
 	output reg  [7:0] uart_mode,

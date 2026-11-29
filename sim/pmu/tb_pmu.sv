@@ -1,4 +1,4 @@
-// tb_pmu.sv -- run the Portable PMU firmware on m50753.sv standalone.
+// tb_pmu.sv -- run the Portable PMU firmware through pmu_glue.sv.
 //
 // Usage (ModelSim): see sim/pmu/run.ps1. The firmware image is not in git;
 // pass it as +rom=<hex file> (one byte per line, $E800 first), made by
@@ -21,36 +21,62 @@ module tb_pmu;
 	reg [7:0] p2_in = 8'hFF;
 	reg       pmreq_n = 1'b1;
 	reg       anykey = 1'b0;    // P1 bit 1: a key is down (+key=<ms>)
+	reg [32:0] timestamp = 33'd0;
 	integer   key_ms;
 
-	wire [7:0] p0_out, p1_out, p2_out, p3_out, p0_dir, p1_dir, p2_dir, p3_dir;
-	wire [3:0] p4_out, p4_dir;
-	wire [2:0] ad_channel;
-	wire       cycle_ce;
+	wire [7:0] power;
+	wire       cpu_run;
 
-	m50753 dut
+	pmu_glue glue
 	(
 		.clk        ( clk ),
 		.reset      ( reset ),
+		.timestamp  ( timestamp ),
 		.rom_wr     ( 1'b0 ),
 		.rom_addr   ( 13'd0 ),
-		.rom_data   ( 8'd0 ),
-		.p0_in      ( 8'hFF ),
-		.p1_in      ( {6'h02, anykey, 1'b0} ),
-		.p2_in      ( p2_in ),
-		.p3_in      ( {pmreq_n, 7'h7F} ),
-		.p4_in      ( 4'h0F ),
-		.p0_out     ( p0_out ), .p1_out ( p1_out ), .p2_out ( p2_out ),
-		.p3_out     ( p3_out ), .p4_out ( p4_out ),
-		.p0_dir     ( p0_dir ), .p1_dir ( p1_dir ), .p2_dir ( p2_dir ),
-		.p3_dir     ( p3_dir ), .p4_dir ( p4_dir ),
-		.in_port    ( 8'h20 ),
-		.ad_channel ( ad_channel ),
-		.ad_value   ( 8'hFF ),
-		.int1       ( int1 ),
-		.int2       ( 1'b0 ),
-		.cycle_ce   ( cycle_ce )
+		.rom_data   ( 16'd0 ),
+		.via_pa_o   ( p2_in ),
+		.via_pa_oe  ( 8'hFF ),
+		.via_pa_i   ( ),
+		.pmreq_n    ( pmreq_n ),
+		.pmack_n    ( ), .pmint_n ( ), .onesec ( ),
+		.tick60     ( int1 ),
+		.anykey     ( anykey ),
+		.adb_host_n ( ),
+		.adb_dev_n  ( 1'b1 ),
+		.cpu_run    ( cpu_run ),
+		.disp_blank ( ),
+		.power      ( power )
 	);
+
+	wire [7:0] p0_out = glue.p0_out, p1_out = glue.p1_out;
+	wire [7:0] p2_out = glue.p2_out, p3_out = glue.p3_out;
+	wire [7:0] p0_dir = glue.p0_dir, p1_dir = glue.p1_dir;
+	wire [7:0] p2_dir = glue.p2_dir, p3_dir = glue.p3_dir;
+	wire [3:0] p4_out = glue.p4_out, p4_dir = glue.p4_dir;
+
+	localparam CHECK_UNIX_TIME = 32'd1700000000;
+	localparam CHECK_MAC_TIME = 32'hE179A180;
+	wire [31:0] pmu_time = {glue.pmu.ram['h25], glue.pmu.ram['h26],
+	                       glue.pmu.ram['h27], glue.pmu.ram['h28]};
+	reg clock_checked = 0;
+	reg test_passed = 0;
+	initial if ($test$plusargs("check_clock")) begin
+		wait (!reset);
+		@(negedge clk);
+		timestamp = {1'b1, CHECK_UNIX_TIME};
+		wait (power[7] === 1'b0);
+		repeat (8) @(negedge clk);
+		if (cpu_run || pmu_time !== CHECK_MAC_TIME)
+			$fatal(1, "PMU clock at power-on: got %08x, expected %08x", pmu_time, CHECK_MAC_TIME);
+		timestamp = {1'b0, CHECK_UNIX_TIME + 32'd50};
+		repeat (8) @(negedge clk);
+		if (pmu_time !== CHECK_MAC_TIME)
+			$fatal(1, "Host timestamp update overwrote the running PMU clock");
+		wait (cpu_run);
+		clock_checked = 1;
+		$display("PASS: PMU clock seeded once in big-endian order before 68000 release");
+	end
 
 	string romfile;
 	integer trace, ms;
@@ -59,7 +85,7 @@ module tb_pmu;
 			$display("need +rom=<hex>");
 			$finish;
 		end
-		$readmemh(romfile, dut.rom);
+		$readmemh(romfile, glue.pmu.rom);
 		if (!$value$plusargs("ms=%d", ms)) ms = 20;
 		if (!$value$plusargs("key=%d", key_ms)) key_ms = -1;
 		trace = $fopen("pmu_trace.txt", "w");
@@ -88,15 +114,15 @@ module tb_pmu;
 
 	// trace each instruction fetch: cycle count, PC, A X Y S P
 	longint cycles = 0;
-	always @(posedge clk) if (cycle_ce) cycles <= cycles + 1;
+	always @(posedge clk) if (glue.pmu.cycle_ce) cycles <= cycles + 1;
 
 	always @(posedge clk)
-		if (!reset && dut.cpu.state == 5'd2 && !(dut.cpu.irq && !dut.cpu.P[2]))
+		if (!reset && glue.pmu.cpu.state == 5'd2 && !(glue.pmu.cpu.irq && !glue.pmu.cpu.P[2]))
 			$fdisplay(trace, "%0d %04X A=%02X X=%02X Y=%02X S=%02X P=%02X",
-			          cycles, dut.cpu.PC, dut.cpu.A, dut.cpu.X, dut.cpu.Y,
-			          dut.cpu.S, dut.cpu.P);
-		else if (!reset && dut.cpu.state == 5'd2)
-			$fdisplay(trace, "%0d IRQ vec=%04X", cycles, dut.irq_vector);
+			          cycles, glue.pmu.cpu.PC, glue.pmu.cpu.A, glue.pmu.cpu.X, glue.pmu.cpu.Y,
+			          glue.pmu.cpu.S, glue.pmu.cpu.P);
+		else if (!reset && glue.pmu.cpu.state == 5'd2)
+			$fdisplay(trace, "%0d IRQ vec=%04X", cycles, glue.pmu.irq_vector);
 
 	// port output changes
 	reg [7:0] last0, last1, last2, last3;
@@ -118,6 +144,9 @@ module tb_pmu;
 		wait (!reset);
 		#(ms * 1_000_000.0);
 		$fclose(trace);
+		if ($test$plusargs("check_clock") && !clock_checked)
+			$fatal(1, "PMU did not complete power-on in %0d ms", ms);
+		test_passed = 1;
 		$finish;
 	end
 endmodule

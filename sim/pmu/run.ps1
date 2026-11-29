@@ -1,12 +1,13 @@
 # run.ps1 -- simulate the PMU firmware on m50753.sv with ModelSim ASE.
 #
-#   .\sim\pmu\run.ps1 [-Ms 1200] [-KeyMs 500]
+#   .\sim\pmu\run.ps1 [-Ms 1200] [-KeyMs 500] [-CheckClock]
 #
 # Builds in a work folder under $env:TEMP, converts rom/PMU*.bin to hex and
 # writes pmu_trace.txt there (instruction trace and port changes).
 param(
 	[int]$Ms = 1200,
-	[int]$KeyMs = 500
+	[int]$KeyMs = 500,
+	[switch]$CheckClock
 )
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path "$PSScriptRoot\..\.."
@@ -19,8 +20,14 @@ Push-Location $work
 try {
 	if (-not (Test-Path work)) { & "$msim\vlib.exe" work | Out-Null }
 	& "$msim\vlog.exe" -quiet -sv "+incdir+$repo\rtl\pmu" `
-		"$repo\rtl\pmu\m740.sv" "$repo\rtl\pmu\m50753.sv" "$repo\sim\pmu\tb_pmu.sv"
-	& "$msim\vsim.exe" -c -do 'run -all; quit' tb_pmu +rom=pmu.hex "+ms=$Ms" "+key=$KeyMs"
+		"$repo\rtl\pmu\m740.sv" "$repo\rtl\pmu\m50753.sv" "$repo\rtl\pmu\pmu_glue.sv" `
+		"$repo\sim\pmu\tb_pmu.sv"
+	if ($LASTEXITCODE -ne 0) { throw 'PMU simulation compile failed' }
+	$simArgs = @('+rom=pmu.hex', "+ms=$Ms", "+key=$KeyMs")
+	if ($CheckClock) { $simArgs += '+check_clock' }
+	& "$msim\vsim.exe" -c -onfinish stop `
+		-do 'run -all; quit -code [expr {[examine -radix binary /tb_pmu/test_passed] ne "1"}]' tb_pmu @simArgs
+	if ($LASTEXITCODE -ne 0) { throw 'PMU simulation failed' }
 	Write-Host "trace: $work\pmu_trace.txt"
 } finally {
 	Pop-Location

@@ -1150,6 +1150,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.turbo(status_turbo),
 	._systemReset(n_reset),
 	.pmuReset(pmu_reset),
+	.pmuTimestamp(TIMESTAMP),
 	.autoPowerOn(status[21]),
 	.pmuRomWr(pmu_rom_wr),
 	.pmuRomAddr(ioctl_addr[12:0]),

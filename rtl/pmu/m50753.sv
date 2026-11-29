@@ -36,6 +36,12 @@ module m50753
 	input  wire [12:0] rom_addr,
 	input  wire [7:0]  rom_data,
 
+	// external RAM write, accepted when ram_ready is high
+	input  wire        ram_wr,
+	input  wire [7:0]  ram_addr,
+	input  wire [7:0]  ram_data,
+	output wire        ram_ready,
+
 	// ports: pin value read = (pin_in & ~dir) | (latch & dir)
 	input  wire [7:0]  p0_in, p1_in, p2_in, p3_in,
 	input  wire [3:0]  p4_in,
@@ -119,9 +125,14 @@ module m50753
 		rom_q <= rom[rom_index];
 	end
 
+	// Share the write port with the CPU, which has priority.
+	wire cpu_ram_wr = we && sel_ram;
+	assign ram_ready = !cpu_ram_wr;
+	wire [7:0] ram_write_addr = cpu_ram_wr ? addr[7:0] : ram_addr;
+	wire [7:0] ram_write_data = cpu_ram_wr ? dout : ram_data;
 	always @(posedge clk) begin
-		if (we && sel_ram)
-			ram[addr[7:0]] <= dout;
+		if (cpu_ram_wr || (ram_wr && ram_addr < 8'hC0))
+			ram[ram_write_addr] <= ram_write_data;
 		ram_q <= ram[addr[7:0]];
 	end
 
