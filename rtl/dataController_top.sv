@@ -52,6 +52,7 @@ module dataController_top(
 	input selectVRAM,
 	input [15:0] vramDataOut,
 	input selectASC,
+	input [15:1] ascAddr,
 	input selectPDSID,
 	input selectNone,
 	input _cpuVMA,
@@ -89,10 +90,8 @@ module dataController_top(
 	input _vblank,
 
 	// audio
-	output [10:0] audioOut,  // 8 bit audio + 3 bit volume
-	output snd_alt,
+	output signed [15:0] asc_l, asc_r,
 	input loadSound,
-	input snd_advance,
 	
 	// misc
 	output memoryOverlayOn,
@@ -167,12 +166,6 @@ module dataController_top(
 	// Index of the CD-ROM target inside the SCSI arrays, or SCSI_DEVS for none.
 	parameter SCSI_CD_DEV = SCSI_DEVS;
 	
-	// Volume: snd_vol[2:0] is a 3-bit binary level (0=mute, 7=max).
-	// The original code summed scaled copies (x1+x2+x4) which is mathematically
-	// equivalent to multiplying by snd_vol. Replaced with explicit signed multiply
-	// for clarity. Range: [-128..+127] * [0..7] = [-896..+889], fits in [10:0].
-	assign audioOut = $signed(audio_latch) * $signed({1'b0, snd_vol});
-	
 	reg loadSoundD;
 	always @(posedge clk32)
 		if (clk8_en_n) loadSoundD <= loadSound;
@@ -187,37 +180,6 @@ module dataController_top(
 		.duty_index ( disk_pwm )
 	);
 
-	// Pre-latch audio scheme:
-	// The SDRAM reads audioAddr at sndReadAck rate (every 16 clk8), but the
-	// Bresenham divider advances audioAddr at clk8 granularity (~366 clk8 spacing).
-	// Without the pre-latch, audio_sample would update at sndReadAck time, causing
-	// output sample spacing to alternate between 352 and 368 clk8 (±2.2% jitter).
-	//
-	// With the pre-latch: audio_prebuf captures SDRAM data at sndReadAck rate
-	// (always has the latest sample for the current audioAddr). audio_sample is
-	// committed from audio_prebuf only when snd_advance pulses (Bresenham trigger),
-	// giving output transitions with ±1 clk8 precision — matching real hardware.
-	//
-	// The one-sample latency (audio_prebuf contains sample[N-1] when addr advances
-	// to N) is a constant delay, inaudible, and matches real hardware where the
-	// sample is read and used within the same line period.
-	reg [7:0] audio_prebuf;
-	reg [7:0] audio_sample;
-
-	always @(posedge clk32) begin
-		// Pre-buffer: continuously capture SDRAM data at sndReadAck rate
-		if(clk8_en_p && loadSoundD)
-			audio_prebuf <= memoryDataIn[15:8] - 8'd128;
-
-		// Commit: transfer pre-buffer to output at Bresenham trigger time
-		if(clk8_en_p && snd_advance)
-			audio_sample <= audio_prebuf;
-	end
-
-	// Combinational override: snd_ena forces output to +127 immediately,
-	// matching the real ASG PAL behavior (no ~45µs delay).
-	wire [7:0] audio_latch = snd_ena ? 8'h7f : audio_sample;
-	
 	// CPU reset generation
 	// For initial CPU reset, RESET and HALT must be asserted for at least 100ms = 800,000 clocks of clk8
 	reg [19:0] resetDelay; // 20 bits = 1 million
@@ -261,10 +223,18 @@ module dataController_top(
 	// SCC DCD A/B carried the Plus mouse; the Portable's trackball is on ADB
 	wire mouseX1 = 1'b0, mouseY1 = 1'b0;
 	
-	// interrupt control: SCC (and later the ASC) at level 2 over the VIA at
-	// level 1, as MAME's macprtb field_interrupts
+	wire ascIrq;
+	wire [15:0] ascDataOut;
+	portableASC asc (
+		.clk(clk32), .reset(!_cpuReset), .selectASC(selectASC),
+		.cpuAddr(ascAddr), .cpuDataIn(cpuDataIn), .cpuDataOut(ascDataOut),
+		.cpuRW(_cpuRW), .uds_n(_cpuUDS), .lds_n(_cpuLDS),
+		.irq(ascIrq), .sample_l(asc_l), .sample_r(asc_r)
+	);
+
+	// SCC and ASC share level 2, above VIA at level 1.
 	assign _cpuIPL =
-		!_sccIrq?3'b101:
+		(!_sccIrq || ascIrq) ? 3'b101 :
 		!_viaIrq?3'b110:
 		3'b111;
 		
@@ -278,10 +248,11 @@ module dataController_top(
 							  selectSCC ? { sccDataOut, 8'hEF } :
 							  selectSCSI ? { scsiDataOut, 8'hEF } :
 							  selectVRAM ? vramDataOut :
+							  selectASC ? ascDataOut :
 							  // no PDS RAM card: the ID reads all ones (MAME config_r);
 							  // empty space reads high, so the $F80000 diagnostic probe
 							  // never sees its $55AAAA55 signature
-							  (selectPDSID || selectNone || selectASC) ? 16'hFFFF :
+							  (selectPDSID || selectNone) ? 16'hFFFF :
 							  (cpuBusControl && memoryLatch) ? memoryDataIn : cpu_data;
 	
 	// Memory-side
@@ -330,8 +301,6 @@ module dataController_top(
 	end
 
 	// VIA
-	wire [2:0] snd_vol;
-	wire snd_ena;
 	wire driveSel; // internal drive select, 0 - upper, 1 - lower
 
 	wire [7:0] via_pa_i, via_pa_o, via_pa_oe;
@@ -341,23 +310,17 @@ module dataController_top(
 	assign _viaIrq = ~viaIrq;
 
 	// Portable VIA wiring (MAME macprtb): port A is the PMU data bus, port
-	// B carries the PMU handshake and the floppy head select. The Plus
-	// PWM sound, alternate buffers and drive select it used to drive are
-	// gone: the Portable's sound is the ASC (not yet implemented), so the
-	// old sound path is muted.
+	// B carries the PMU handshake and the floppy head select.
 	wire pmreq_n = ~via_pb_oe[0] | via_pb_o[0];
 	wire pmack_n, pmint_n, onesec;
 
 	//port A: from pmu_glue below
-	assign snd_vol = 3'd0;
-	assign snd_alt = 1'b0;
 	assign driveSel = 1'b1;
 	assign memoryOverlayOn = romOverlay;
 
 	//port B: 7 SCC write request, 5 HDSEL, 2 reads 1, 1 PMACK/, 0 PMREQ/
 	assign via_pb_i = {sccWReq, 1'b0, SEL, 2'b00, 1'b1, pmack_n, pmreq_n};
 	assign SEL = ~via_pb_oe[5] | via_pb_o[5];
-	assign snd_ena = 1'b0;
 
 	// the ADB keyboard and mouse on the PMU's bit-banged ADB line; "any
 	// key down" goes straight to the PMU, as MAME's keyboard drives it

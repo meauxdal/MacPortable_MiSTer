@@ -4,7 +4,6 @@ set_global_assignment -name VERILOG_FILE rtl/sdram.v
 set_global_assignment -name VERILOG_FILE rtl/scsi.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/ncr5380.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/cd_audio.sv
-set_global_assignment -name VERILOG_FILE rtl/dc_blocker_slow.v
 set_global_assignment -name VERILOG_FILE rtl/cd_mix.v
 set_global_assignment -name VERILOG_FILE rtl/floppy_track_encoder.v
 set_global_assignment -name VERILOG_FILE rtl/dc42_header.v
@@ -36,5 +35,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/pmu/m50753.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pmu/pmu_glue.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/dataController_top.sv
 set_global_assignment -name VERILOG_FILE rtl/portableVideo.v
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/portableASC.sv
 set_global_assignment -name VERILOG_FILE rtl/rtc.v 
 set_global_assignment -name SYSTEMVERILOG_FILE MacPortable.sv

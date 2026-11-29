@@ -20,7 +20,7 @@ Address decode lives inside the CPU GLU (V10D, sh 5). It sees A1-A4, A9, A15-A23
 | `$F80000` | Test/diagnostic ROM probe | ROM `$00BDC` | The ROM reads a longword here and jumps into it if it equals `$55AAAA55`. It must read back as something else, and must not hang the bus. Not mapped in MAME. |
 | `$F90000-$F9FFFF` | NCR 5380 SCSI | ROM `$00718`: `SCSIBase` (`$C00`) = `$F90000` | `SCSIDMA` (`$C04`) and `SCSIHsk` (`$C08`) = `$F90200`: pseudo-DMA window. Register n at base + n × `$10`; the ROM at `$00732` clears registers 1-4 at `$F90011-$F90041` (odd byte). |
 | `$FA8000-$FAFFFF` | Video RAM, 32 KB | MAME, ROM literal refs | 640 × 400 × 1 bpp = 32000 bytes. 1 = black. No video registers. |
-| `$FB0000-$FBFFFF` | ASC (Apple Sound Chip) | MAME, ROM literal refs | |
+| `$FB0000-$FBFFFF` | ASC (Apple Sound Chip) | MAME, ROM literal refs | `+$000-+$7FF` sample RAM and FIFOs, `+$800-+$82F` control and wavetable registers. |
 | `$FC0000-$FCFFFF` | PDS expansion ID | ROM `$02110`, `$0215C`; MAME `config_r` | The ROM reads the odd bytes at `$FC0001-$FC001F` and compares them to a table. MAME returns `$FFFF` (no PDS RAM) below 6 MB and 0 at 6 MB and above. |
 | `$FD0000-$FD7FFF` | SCC read | ROM `$007DC`: `SCCRd` (`$1D8`) = `$FD0000` | |
 | `$FD8000-$FDFFFF` | SCC write | ROM `$007D4`: `SCCWr` (`$1DC`) = `$FD8000` | |
@@ -39,6 +39,14 @@ From MAME, consistent with the GLU pins on sh 5 (VIAIRQ, ASC/SCC inputs, IPL0/IP
 
 - IPL 1: VIA.
 - IPL 2: SCC or ASC.
+
+## Apple Sound Chip
+
+The Portable uses the discrete ASC with version `$00`. Its two 1 KiB PCM FIFOs share sample memory with four 512-byte wavetables. At `+$804`, reading the even byte acknowledges the FIFO interrupt. A word access transfers the even byte on UDS and the odd byte on LDS. [Apple hardware guide](https://vintageapple.org/inside_o/pdf/Guide_to_Macintosh_Family_Hardware_2nd_Edition_1990.pdf) · [MAME ASC](https://github.com/mamedev/mame/blob/master/src/devices/sound/asc.cpp)
+
+Both local ROMs install `$FB0000` at low-memory `$CC0` near ROM offset `$00470`. The startup sound routine at `$04ABA-$04BB8` probes the version byte, fills sample RAM, selects mode 2, and writes the wavetable increments with word stores. The ASC setup at `$02710` selects FIFO mode and clears and reads back the FIFO registers.
+
+The FPGA mixes signed ASC PCM with CD-DA per channel. It approximates the Sony volume stage with linear gain. FIFO playback and continuous wavetable synthesis are implemented. Companding, recording, and one-shot wavetable control are outside this increment. Run the focused bus, playback, and interrupt fixture with `sh sim/asc/run.sh` using Icarus Verilog.
 
 ## VIA wiring
 

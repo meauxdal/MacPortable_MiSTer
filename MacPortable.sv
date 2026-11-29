@@ -425,33 +425,11 @@ assign VGA_F1 = 0;
 `endif
 assign VGA_SL = 0;
 
-wire [10:0] audio;
-
-// `audio` is signed and carries a +28,448 pedestal while sound is disabled;
-// rtl/cd_mix.v DC-blocks it ahead of the adder so CD audio cannot clip on it
-
-// 48 kHz strobe, where sys/audio_out.sv samples AUDIO_L/R (31.3344 MHz / 653)
-reg  [9:0] snd_ce_div = 0;
-reg        snd_ce = 0;
-always @(posedge clk_sys) begin
-	if (snd_ce_div == 10'd652) begin snd_ce_div <= 0; snd_ce <= 1'b1; end
-	else                       begin snd_ce_div <= snd_ce_div + 1'd1; snd_ce <= 1'b0; end
-end
-
-// the mount gate, latched from actual presence rather than cd_audio's
-// disc_audio (which is 0 for a mixed-mode disc)
-reg cd_mounted = 0;
-always @(posedge clk_sys) begin
-	if (img_mounted[4]) cd_mounted <= (img_size != 0);
-	if (~cd_enable)     cd_mounted <= 1'b0;   // OSD "CD-ROM Drive: Disabled"
-end
-
+wire signed [15:0] asc_l, asc_r;
 wire signed [15:0] mix_l, mix_r;
 cd_mix cd_mix_inst (
-	.clk        ( clk_sys              ),
-	.ce         ( snd_ce               ),
-	.cd_mounted ( cd_mounted           ),
-	.mac_in     ( {audio[10:0], 5'b00000} ),
+	.mac_l_in   ( asc_l                ),
+	.mac_r_in   ( asc_r                ),
 	.cd_l_in    ( cd_snd_l             ),
 	.cd_r_in    ( cd_snd_r             ),
 	.cd_vol     ( status[16:15]        ),
@@ -838,7 +816,6 @@ wire        scsi_bus_hold; // SCSI pseudo-DMA back-pressure, see ncr5380.sv
 wire [15:0] dataControllerDataOut;
 
 // audio
-wire snd_alt;
 wire loadSound;
 wire snd_advance;
 
@@ -1108,7 +1085,7 @@ addrController_top ac0
 	._audio_vblank(_audio_vblank),
 	.memoryOverlayOn(memoryOverlayOn),
 
-	.snd_alt(snd_alt),
+	.snd_alt(1'b0),
 	.loadSound(loadSound),
 	.snd_advance(snd_advance),
 
@@ -1176,6 +1153,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.selectVRAM(selectVRAM),
 	.vramDataOut(vramDataOut),
 	.selectASC(selectASC),
+	.ascAddr(cpuAddr[15:1]),
 	.selectPDSID(selectPDSID),
 	.selectNone(selectNone),
 	.cpuBusControl(cpuBusControl),
@@ -1207,10 +1185,9 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 
 	.memoryOverlayOn(memoryOverlayOn),
 
-	.audioOut(audio),
-	.snd_alt(snd_alt),
+	.asc_l(asc_l),
+	.asc_r(asc_r),
 	.loadSound(loadSound),
-	.snd_advance(snd_advance),
 
 	// floppy disk interface
 	.insertDisk({dsk_ext_ins, dsk_int_ins}),
@@ -1266,7 +1243,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.sd_buff_din(scsi_sd_buff_din),
 	.sd_buff_wr(sd_buff_wr),
 
-	// CD-DA pair, summed into the Mac's audio by cd_mix above (DC-blocked first)
+	// CD-DA pair, mixed with the ASC stereo output above.
 	.cd_snd_l(cd_snd_l),
 	.cd_snd_r(cd_snd_r),
 

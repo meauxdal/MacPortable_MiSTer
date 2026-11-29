@@ -84,8 +84,8 @@ module addrController_top(
 );
 
 	// -------------- audio engine ---------------
-	// Keep the inherited Plus sound buffer at 370 samples per 704x370
-	// frame until Portable sound (ASC) is implemented.
+	// The inherited Plus sound-buffer cadence still feeds the 400K
+	// floppy PWM and the CPU wait-state reference.
 	reg sndAdvance = 1'b0;
 	assign snd_advance = sndAdvance;
 
