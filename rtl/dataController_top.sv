@@ -257,6 +257,7 @@ module dataController_top(
 	assign dskReadAddrExt = seFDHD ? fdhdReadAddrExt : iwmReadAddrExt;
 	wire [7:0] sccDataOut;
 	wire [7:0] scsiDataOut;
+	wire scsiIrq;
 	// SCC DCD A/B carried the Plus mouse; the Portable's trackball is on ADB
 	wire mouseX1 = 1'b0, mouseY1 = 1'b0;
 	
@@ -295,6 +296,7 @@ module dataController_top(
 		.ior(!_cpuUDS),
 		.iow(!_cpuLDS),
 		.dack(cpuAddrRegHi[0]),   // A9
+		.irq(scsiIrq),
 		.bus_hold(scsi_bus_hold),
 		.cd_snd_l(cd_snd_l),
 		.cd_snd_r(cd_snd_r),
@@ -444,7 +446,7 @@ module dataController_top(
 		.ca2_i      (onesec),
 
 		.cb1_i      (pmint_n),
-		.cb2_i      (cb2_i),
+		.cb2_i      (scsiIrq), // active-high NCR5380 IRQ
 		.cb2_o      (cb2_o),
 		.cb2_t      (cb2_t),
 
@@ -473,8 +475,6 @@ module dataController_top(
 		.guest_wr   (pram_guest_wr)
 	);
 
-	// CB2 is the SCSI IRQ on the Portable; ncr5380.sv has no IRQ output yet
-	wire cb2_i = 1'b1;
 	wire cb2_o, cb2_t;
 
 	// IWM

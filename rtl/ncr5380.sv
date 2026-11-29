@@ -57,6 +57,7 @@ module ncr5380
 	input         iow,
 	input         dack,
 	output        dreq,
+	output        irq,
 	input   [7:0] wdata,
 	output  [7:0] rdata,
 
@@ -293,7 +294,7 @@ module ncr5380
 	 */
 	wire bsr_dmarq = scsi_req & dma_en;	/* see dreq: DRQ stays visible */
 	wire bsr_perr = 1'b0;	/* We don't do parity */
-	wire bsr_irq = irq_latch;	/* latched completion IRQ, cleared by a reg-7 read */
+	assign irq = irq_latch;	/* latched completion IRQ, cleared by a reg-7 read */
 	wire bsr_pmatch = 
 	         tcr[`TCR_A_MSG] == scsi_msg &&
 	         tcr[`TCR_A_CD ] == scsi_cd  &&
@@ -318,7 +319,7 @@ module ncr5380
 	 */
 	reg  berr_latch;
 	wire bsr_berr = berr_latch;
-	wire [7:0] bsr = { bsr_eodma, bsr_dmarq, bsr_perr, bsr_irq,
+	wire [7:0] bsr = { bsr_eodma, bsr_dmarq, bsr_perr, irq,
 	                   bsr_pmatch, bsr_berr, scsi_atn, scsi_ack };
 
    /* --- Simulated SCSI Signals --- */
@@ -420,8 +421,7 @@ module ncr5380
 	 * change, so gating the latch on MR.DMA_MODE drops the IRQ and an async
 	 * driver sleeps on a completion that never arrives. Latched on the
 	 * target's DATA -> STATUS phase mismatch, cleared by a reg-7 read or a
-	 * bus reset. Polled through BSR bit 4 -- the Plus routes no 5380 IRQ to
-	 * the VIA, so no interrupt line is synthesised here.
+	 * bus reset. BSR bit 4 and the IRQ output expose the same latch.
 	 */
 	reg irq_latch;
 	reg dma_armed;
