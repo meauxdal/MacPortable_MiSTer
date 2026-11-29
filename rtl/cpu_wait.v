@@ -17,7 +17,7 @@ module cpu_wait(
 	input        clk8_en_p,     // CPU phi1, once per 8 MHz clock
 	input        authentic,     // 8 MHz authentic timing; 0 under turbo
 	input        machineType,   // 0 = Plus/512K/128K, 1 = SE
-	input        _vblank,       // falling edge = VBL = line 0
+	input        _audio_vblank, // falling edge accompanies the first sound word
 	input        snd_advance,   // one pulse per sound word = per Mac line
 	input        _cpuAS,
 	input        selectRAM,
@@ -40,16 +40,13 @@ module cpu_wait(
 	localparam [8:0] DISPLAY_CLOCKS     = 9'd256;
 	localparam [8:0] SOUND_SLOT_CLOCK   = 9'd344;
 
-	reg       vblankD = 1'b1, frame_pending = 1'b0;
+	reg       vblankD = 1'b1;
 	reg [8:0] line = 9'd0, xclk = 9'd0;
 	always @(posedge clk) if (clk8_en_p) begin
-		vblankD <= _vblank;
-		if (vblankD && !_vblank) frame_pending <= 1'b1;
+		vblankD <= _audio_vblank;
 		if (snd_advance) begin
-			// the scan's first advance follows the VBL edge by one clock
-			line          <= frame_pending ? 9'd0 : line + 9'd1;
-			frame_pending <= 1'b0;
-			xclk          <= 9'd0;
+			line <= (vblankD && !_audio_vblank) ? 9'd0 : line + 9'd1;
+			xclk <= 9'd0;
 		end else if (xclk != 9'h1FF)
 			xclk <= xclk + 9'd1;
 	end

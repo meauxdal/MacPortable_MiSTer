@@ -21,7 +21,8 @@ The Portable's Power Manager is a Mitsubishi M50753: a 740-series CPU (a 6502 wi
 - INT1 is the start of the 60.15 Hz vertical blank. "Any key down" (P1 bit 1) is high while any PS/2 key that has an ADB code is physically down; it comes from the ADB keyboard directly, as MAME's keyboard drives it, not over the bus.
 - ADB: the PMU bit-bangs the bus on P4 (bit 0 out, bit 1 reads the wired-AND). rtl/adb_bus.sv is the device side at the bit level: a keyboard at address 2 (handler 2, Extended, from PS/2 key events with the SE core's key map in rtl/adb_keymap.vh) and a mouse at address 3 (handler 1, 100 cpi, from PS/2 mouse packets, scaled by OSD Mouse Speed) standing in for the trackball. It decodes attention, command, stop and listen data from the host's low times, signals SRQ by holding the stop bit low to 300 us, answers Talk 200 us after the line rises, handles Listen R3 address and handler changes ($00, $FE, supported handlers), Listen R2 keyboard LEDs, Flush, SendReset and the 3 ms bus reset. Talk R0 sends one key per reply. sim/adb/run.ps1 checks it against a spec-timed host.
 - Interrupts: SCC at level 2 over the VIA at level 1, as MAME has it.
-- Not wired yet: DISP BLANK/ to the video (brought out as `pmu_disp_blank`), the power rails, the reset/interrupt switch (INT2) and the battery A/D (reads `$FF`).
+- DISP BLANK/ forces the visible pixels to black while the native video raster and vertical blank continue to run.
+- The power rails, reset/interrupt switch (INT2) and battery A/D remain to be wired. The battery A/D reads `$FF`.
 
 The MAME `.lst` files are BSD-3-Clause (Olivier Galibert) and not kept in this repo; fetch them from `mamedev/mame` `src/devices/cpu/m6502/` to regenerate the cycle table or disassemble.
 

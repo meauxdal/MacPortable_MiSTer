@@ -27,6 +27,12 @@ Address decode lives inside the CPU GLU (V10D, sh 5). It sees A1-A4, A9, A15-A23
 | `$FE0000` | Delay access | ROM: `tst.w $FE0000` in about a dozen I/O and interrupt paths | Used as a timed dummy access between I/O accesses. Probably the GLU's DELAY_CS (sh 5, also routed to the RAM and PDS connectors). MAME treats it as a no-op. |
 | `$FFFFF0-$FFFFFF` | Interrupt acknowledge | MAME | Autovectored interrupts. |
 
+## Video RAM and scanout
+
+The FPGA uses two byte lanes in on-chip video RAM. On the 68000 bus, UDS selects the high byte at the even address and LDS selects the low byte at the odd address. Scanout reads the first 16,000 words in order, 40 per row and MSB first.
+
+The MiSTer raster runs at 31.3344 MHz with 1220 × 427 totals and a 60.1497 Hz refresh. The LCD interface on sheet 6 shows an 8-bit panel data bus and a 16 MHz video-controller input. The FPGA serializes the pixels for MiSTer output. [Portable schematic](../schematics/portable_m5120.pdf)
+
 ## Interrupts
 
 From MAME, consistent with the GLU pins on sh 5 (VIAIRQ, ASC/SCC inputs, IPL0/IPL1 outputs):

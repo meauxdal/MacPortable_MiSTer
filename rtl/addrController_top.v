@@ -27,7 +27,6 @@ module addrController_top(
 	output _romOE,
 	output _ramOE,	
 	output _ramWE,	
-	output videoBusControl,
 	output dioBusControl,
 	output cpuBusControl,
 	output memoryLatch,
@@ -45,15 +44,8 @@ module addrController_top(
 	output selectPDSID,
 	output selectNone,
 	
-	// video:
-	output hsync,
-	output vsync,
-	output _hblank,
-	output _vblank,
-	output de,				// VGA_DE: exactly the 512 x 342 shifter pixels
-	output loadPixels,
-	input  vid_alt,
-		
+	// Inherited sound-buffer timing and CPU wait-state reference:
+	output _audio_vblank,
 	input  snd_alt,
 	output loadSound,
 	output snd_advance,
@@ -92,42 +84,34 @@ module addrController_top(
 );
 
 	// -------------- audio engine ---------------
-	// As on the real Mac, one sound word per scan line, 370 a frame: the scan
-	// advances where _hblank rises and restarts at the VBL (line 0).
-
-	assign loadSound = sndReadAck;
-
-	// sndAdvance pulses (one clk8 wide) when the scan advances audioAddr;
-	// dataController_top commits the pre-buffered sample to the output on it.
-	reg sndAdvance;
+	// Keep the inherited Plus sound buffer at 370 samples per 704x370
+	// frame until Portable sound (ASC) is implemented.
+	reg sndAdvance = 1'b0;
 	assign snd_advance = sndAdvance;
 
-	reg [21:0] audioAddr;
-
-	reg vblankD, hblankD;
-	always @(posedge clk) begin
-		if (clk8_en_p) begin
-			vblankD <= _vblank;
-			hblankD <= _hblank;
-			sndAdvance <= 1'b0;
-
-			// falling edge of _vblank = begin of vblank phase = start of line 0
-			if (vblankD && !_vblank) begin
+	reg [21:0] audioAddr = 22'h3FFD00;
+	reg [8:0] audioClock = 9'd351, audioLine = 9'd369;
+	assign _audio_vblank = audioLine >= 9'd28;
+	always @(posedge clk) if (clk8_en_p) begin
+		sndAdvance <= audioClock == 9'd351;
+		if (audioClock == 9'd351) begin
+			audioClock <= 0;
+			if (audioLine == 9'd369) begin
+				audioLine <= 0;
 				audioAddr <= snd_alt ? 22'h3FA100 : 22'h3FFD00;
-				sndAdvance <= 1'b1; // commit first sample at vblank
-			end else if (!hblankD && _hblank) begin	// start of lines 1-369
+			end else begin
+				audioLine <= audioLine + 1'b1;
 				audioAddr <= audioAddr + 22'd2;
-				sndAdvance <= 1'b1;
 			end
+		end else begin
+			audioClock <= audioClock + 1'b1;
 		end
 	end
 
-	assign dioBusControl = extraBusControl;
-
-	// interleaved RAM access for CPU and video
-	reg [1:0] busCycle;
-	reg [1:0] busPhase;
-	reg [1:0] extra_slot_count;
+	// Keep the existing CPU and I/O SDRAM slots. Slot 0 is now idle.
+	reg [1:0] busCycle = 0;
+	reg [1:0] busPhase = 0;
+	reg [1:0] extra_slot_count = 0;
 
 	always @(posedge clk) begin
 		busPhase <= busPhase + 1'd1;
@@ -152,30 +136,23 @@ module addrController_top(
 		end
 	end
 
-	// video controls memory bus during the first clock of the four-clock cycle
-	assign videoBusControl = (busCycle == 2'b00);
 	// cpu controls memory bus during the second and fourth clock of the four-clock cycle
 	assign cpuBusControl = (busCycle == 2'b01) || (busCycle == 2'b11);
 	// IWM/audio gets 3rd cycle
 	wire extraBusControl = (busCycle == 2'b10);
+	assign dioBusControl = extraBusControl;
+	// Audio gets extra slot 2.
+	assign loadSound = extraBusControl && (extra_slot_count == 2);
 
-	// interconnects
-	wire [21:0] videoAddr;
-	
 	// RAM/ROM control signals
-	wire videoControlActive = loadPixels;	// every other video slot carries a word
-
 	assign _romOE = ~(cpuBusControl && selectROM && _cpuRW);
 	
-	wire extraRamRead = sndReadAck;
-	assign _ramOE = ~((videoBusControl && videoControlActive) || (extraRamRead) ||
-						(cpuBusControl && selectRAM && _cpuRW));
+	assign _ramOE = ~(loadSound || (cpuBusControl && selectRAM && _cpuRW));
 	assign _ramWE = ~(cpuBusControl && selectRAM && !_cpuRW);
 	
 	assign _memoryUDS = cpuBusControl ? _cpuUDS : 1'b0;
 	assign _memoryLDS = cpuBusControl ? _cpuLDS : 1'b0;
-	wire [23:0] addrMux = sndReadAck ? {2'b00, audioAddr} :
-	                      videoBusControl ? {2'b00, videoAddr} : cpuAddr;
+	wire [23:0] addrMux = loadSound ? {2'b00, audioAddr} : cpuAddr;
 
 	// ROM: one 256K image, mirrored through $900000-$9FFFFF and the overlay.
 	// RAM: linear from 0; the decoder keeps CPU accesses below ramMB.
@@ -185,8 +162,6 @@ module addrController_top(
 	// floppy emulation gets extra slots 0 and 1
 	assign dskReadAckInt = (extraBusControl == 1'b1) && (extra_slot_count == 0);
 	assign dskReadAckExt = (extraBusControl == 1'b1) && (extra_slot_count == 1);
-	// audio gets extra slot 2
-	wire sndReadAck    = (extraBusControl == 1'b1) && (extra_slot_count == 2);
 	// floppy image loader (mount-time SD->SDRAM copy) gets the previously
 	// unused extra slot 3. Fixed priority: int over ext.
 	//
@@ -247,19 +222,4 @@ module addrController_top(
 		.selectSCC(selectSCC),
 		.selectNone(selectNone));
 
-	// video
-	videoTimer vt(
-		.clk(clk),
-		.clk_en(clk8_en_p),
-		.pix_en(clk16_en_p),
-		.busCycle(busCycle), 
-		.vid_alt(vid_alt),
-		.videoAddr(videoAddr), 
-		.hsync(hsync), 
-		.vsync(vsync), 
-		._hblank(_hblank),
-		._vblank(_vblank), 
-		.de(de),
-		.loadPixels(loadPixels));
-		
 endmodule

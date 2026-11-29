@@ -66,8 +66,8 @@ video_freak video_freak
 	.VGA_DE_IN(VGA_DE),
 	.VGA_DE(),
 
-	.ARX((!ar) ? 12'd256 : (ar - 1'd1)),
-	.ARY((!ar) ? 12'd171 : 12'd0),
+	.ARX((!ar) ? 12'd8 : (ar - 1'd1)),
+	.ARY((!ar) ? 12'd5 : 12'd0),
 	.CROP_SIZE(0),
 	.CROP_OFF(0),
 	.SCALE(scale_mode)
@@ -370,21 +370,17 @@ always @(posedge clk_tv525 or negedge tv_pll_locked) begin
 	else tv_reset_pipe <= {tv_reset_pipe[0], 1'b0};
 end
 
-reg source_de_d=0, source_first_line=1, source_active_d=0;
-wire tv_source_ce = clk16_en_p;
-wire tv_source_line = tv_source_ce && vid_de && !source_de_d;
+reg source_de_d=0, source_first_line=0;
+wire tv_source_line = vid_de && !source_de_d;
 wire tv_source_frame = tv_source_line && source_first_line;
 always @(posedge clk_sys) begin
-	source_active_d <= _vblank;
 	if (!n_reset) begin
 		source_de_d <= 1'b0;
-		source_first_line <= 1'b1;
+		source_first_line <= 1'b0;
 	end else begin
-		if (_vblank && !source_active_d) source_first_line <= 1'b1;
-		if (tv_source_ce) begin
-			source_de_d <= vid_de;
-			if (tv_source_line) source_first_line <= 1'b0;
-		end
+		source_de_d <= vid_de;
+		if (!_vblank) source_first_line <= 1'b1;
+		else if (tv_source_line) source_first_line <= 1'b0;
 	end
 end
 
@@ -394,10 +390,10 @@ always @(posedge clk_mem) begin
 	tv_mem_reset <= tv_mem_reset_meta;
 end
 
-tv525_pipeline #(.FILTER_ENABLE(1), .SOURCE_WIDTH(512), .SOURCE_HEIGHT(342)) crt_tv (
-	.clk_source(clk_sys), .source_reset(!n_reset), .source_ce(tv_source_ce),
+tv525_pipeline #(.FILTER_ENABLE(1), .SOURCE_WIDTH(640), .SOURCE_HEIGHT(400)) crt_tv (
+	.clk_source(clk_sys), .source_reset(!n_reset), .source_ce(1'b1),
 	.source_de(vid_de), .source_line(tv_source_line), .source_frame(tv_source_frame),
-	.source_width(10'd512), .source_height(9'd342),
+	.source_width(10'd640), .source_height(9'd400),
 	.source_rgb({24{pixelOut}}), .filter_mode(tv_filter_sync),
 	.clk_mem(clk_mem), .inhibit(tv_mem_reset),
 	.clk_tv(clk_tv525), .reset_tv(tv_reset_pipe[1]),
@@ -417,7 +413,7 @@ assign VGA_HS = tv_hs;
 assign VGA_F1 = tv_field;
 `else
 assign CLK_VIDEO = clk_sys;
-assign CE_PIXEL  = clk16_en_p;	// the 15.6672 MHz dot clock, as the SE/30 core
+assign CE_PIXEL  = 1'b1;
 
 assign VGA_R  = {8{pixelOut}};
 assign VGA_G  = {8{pixelOut}};
@@ -473,10 +469,10 @@ assign AUDIO_MIX = 0;
 // for stability and maintainability reasons the whole timing has been simplyfied:
 //                00           01             10           11
 //    ______ _____________ _____________ _____________ _____________ ___
-//    ______X_video_cycle_X__cpu_cycle__X__IO_cycle___X__cpu_cycle__X___
+//    ______X_idle________X__cpu_cycle__X__IO_cycle___X__cpu_cycle__X___
 //                        ^      ^    ^                      ^    ^
 //                        |      |    |                      |    |
-//                      video    | CPU|                      | CPU|
+//                               | CPU|                      | CPU|
 //                       read   write read                  write read
 
 
@@ -822,7 +818,6 @@ wire [15:0] cpuDataOut;
 wire _romOE;
 wire _ramOE, _ramWE;
 wire _memoryUDS, _memoryLDS;
-wire videoBusControl;
 wire dioBusControl;
 wire cpuBusControl;
 wire [23:0] memoryAddr;
@@ -830,7 +825,8 @@ wire [15:0] memoryDataOut;
 wire memoryLatch;
 
 // peripherals
-wire vid_alt, loadPixels, pixelOut, _hblank, _vblank, vid_de, hsync, vsync;
+wire pixelOut, _vblank, _audio_vblank, vid_de, hsync, vsync;
+wire [15:0] vramDataOut;
 wire memoryOverlayOn, selectSCSI, selectSCC, selectIWM, selectVIA, selectRAM, selectROM, selectOverlayOff;
 wire selectVRAM, selectASC, selectPDSID, selectNone;
 
@@ -939,7 +935,7 @@ cpu_wait cpu_wait
 	.clk8_en_p   ( clk8_en_p                ),
 	.authentic   ( !status_turbo && is68000 ),
 	.machineType ( machineType              ),
-	._vblank     ( _vblank                  ),
+	._audio_vblank ( _audio_vblank          ),
 	.snd_advance ( snd_advance              ),
 	._cpuAS      ( _cpuAS                   ),
 	.selectRAM   ( selectRAM                ),
@@ -1062,6 +1058,18 @@ tg68k tg68k (
 	.addr       ( tg68_a )
 );
 
+portableVideo lcd (
+	.clk(clk_sys),
+	.selectVRAM(selectVRAM),
+	.cpuAddr(cpuAddr[14:1]),
+	.cpuDataIn(cpuDataOut),
+	._cpuRW(_cpuRW), ._cpuUDS(_cpuUDS), ._cpuLDS(_cpuLDS),
+	.cpuDataOut(vramDataOut),
+	.dispBlank(pmu_disp_blank),
+	.hsync(hsync), .vsync(vsync), ._vblank(_vblank), .de(vid_de),
+	.pixelOut(pixelOut)
+);
+
 addrController_top ac0
 (
 	.clk(clk_sys),
@@ -1084,7 +1092,6 @@ addrController_top ac0
 	._romOE(_romOE), 
 	._ramOE(_ramOE), 
 	._ramWE(_ramWE),
-	.videoBusControl(videoBusControl),	
 	.dioBusControl(dioBusControl),	
 	.cpuBusControl(cpuBusControl),	
 	.selectSCSI(selectSCSI),
@@ -1098,13 +1105,7 @@ addrController_top ac0
 	.selectASC(selectASC),
 	.selectPDSID(selectPDSID),
 	.selectNone(selectNone),
-	.hsync(hsync), 
-	.vsync(vsync),
-	._hblank(_hblank),
-	._vblank(_vblank),
-	.de(vid_de),
-	.loadPixels(loadPixels),
-	.vid_alt(vid_alt),
+	._audio_vblank(_audio_vblank),
 	.memoryOverlayOn(memoryOverlayOn),
 
 	.snd_alt(snd_alt),
@@ -1142,7 +1143,6 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.clk32(clk_sys), 
 	.clk8_en_p(clk8_en_p),
 	.clk8_en_n(clk8_en_n),
-	.clk16_en_p(clk16_en_p),
 	.clk16_en_n(clk16_en_n),
 	.E_rising(E_rising),
 	.E_falling(E_falling),
@@ -1174,11 +1174,11 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.selectVIA(selectVIA),
 	.selectOverlayOff(selectOverlayOff),
 	.selectVRAM(selectVRAM),
+	.vramDataOut(vramDataOut),
 	.selectASC(selectASC),
 	.selectPDSID(selectPDSID),
 	.selectNone(selectNone),
 	.cpuBusControl(cpuBusControl),
-	.videoBusControl(videoBusControl),
 	.memoryDataOut(memoryDataOut),
 	.memoryDataIn(sdram_do),
 	.memoryLatch(memoryLatch),
@@ -1203,11 +1203,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.pram_guest_wr(pram_guest_wr),
 
 	// video
-	._hblank(_hblank),
 	._vblank(_vblank), 
-	.pixelOut(pixelOut),
-	.loadPixels(loadPixels),
-	.vid_alt(vid_alt),
 
 	.memoryOverlayOn(memoryOverlayOn),
 

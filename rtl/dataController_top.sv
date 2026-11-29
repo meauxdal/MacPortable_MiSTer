@@ -3,7 +3,6 @@ module dataController_top(
 	input clk32,					// clk_sys, 31.3344 MHz (2x the Plus dot clock)
 	input clk8_en_p,
 	input clk8_en_n,
-	input clk16_en_p,		// the pixel clock enable, for the video shifter
 	input clk16_en_n,		// for the IWM read-latch clear only, see iwm.v
 	input E_rising,
 	input E_falling,
@@ -50,16 +49,14 @@ module dataController_top(
 	input selectIWM,
 	input selectVIA,
 	input selectOverlayOff,
-	// decoded but not implemented yet (video RAM, ASC) or no device at all;
-	// see rtl/addrDecoder.v
 	input selectVRAM,
+	input [15:0] vramDataOut,
 	input selectASC,
 	input selectPDSID,
 	input selectNone,
 	input _cpuVMA,
 	
 	// RAM/ROM:
-	input videoBusControl,	
 	input cpuBusControl,	
 	input [15:0] memoryDataIn,
 	output [15:0] memoryDataOut,
@@ -88,12 +85,8 @@ module dataController_top(
 	output [7:0] pram_host_dout,
 	output       pram_guest_wr,
 
-	// video:
-	output pixelOut,	
-	input _hblank,
+	// Native vertical blank for the PMU and VIA.
 	input _vblank,
-	input loadPixels,
-	output vid_alt,
 
 	// audio
 	output [10:0] audioOut,  // 8 bit audio + 3 bit volume
@@ -283,10 +276,11 @@ module dataController_top(
 							  selectVIA ? viaDataOut :
 							  selectSCC ? { sccDataOut, 8'hEF } :
 							  selectSCSI ? { scsiDataOut, 8'hEF } :
+							  selectVRAM ? vramDataOut :
 							  // no PDS RAM card: the ID reads all ones (MAME config_r);
 							  // empty space reads high, so the $F80000 diagnostic probe
 							  // never sees its $55AAAA55 signature
-							  (selectPDSID || selectNone || selectVRAM || selectASC) ? 16'hFFFF :
+							  (selectPDSID || selectNone || selectASC) ? 16'hFFFF :
 							  (cpuBusControl && memoryLatch) ? memoryDataIn : cpu_data;
 	
 	// Memory-side
@@ -357,7 +351,6 @@ module dataController_top(
 	assign snd_alt = 1'b0;
 	assign driveSel = 1'b1;
 	assign memoryOverlayOn = romOverlay;
-	assign vid_alt = 1'b1;
 
 	//port B: 7 SCC write request, 5 HDSEL, 2 reads 1, 1 PMACK/, 0 PMREQ/
 	assign via_pb_i = {sccWReq, 1'b0, SEL, 2'b00, 1'b1, pmack_n, pmreq_n};
@@ -602,13 +595,4 @@ module dataController_top(
 		.rts(serialRTS)
 		);
 				
-	// Video
-	videoShifter vs(
-		.clk32(clk32), 
-		.pix_en(clk16_en_p),
-		.memoryLatch(memoryLatch),
-		.dataIn(memoryDataIn),
-		.loadPixels(loadPixels), 
-		.pixelOut(pixelOut));
-	
 endmodule
