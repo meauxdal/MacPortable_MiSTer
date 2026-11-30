@@ -140,8 +140,12 @@ module pmu_glue
 		end
 	end
 
-	// ADB is open collector: P4 bit 1 reads the wired-AND
-	wire adb_line = p4_pin[0] & adb_dev_n;
+	// ADB is open collector. P4 bit 0 drives the bus through an inverter: 1
+	// pulls it low (the firmware idles the pin at 0 and sends ~800 us high
+	// pulses as attention). An undriven pin leaves the bus alone. P4 bit 1
+	// reads the wired-AND.
+	wire adb_pull = p4_dir[0] & p4_out[0];
+	wire adb_line = ~adb_pull & adb_dev_n;
 
 	m50753 pmu
 	(
@@ -181,7 +185,7 @@ module pmu_glue
 	// reset is held unless the PMU actively drives the line high
 	assign cpu_run    = p3_dir[1] & p3_out[1];
 
-	assign adb_host_n = p4_pin[0];
+	assign adb_host_n = ~adb_pull;
 	assign disp_blank = ~p4_pin[2];
 	assign power      = p0_out | ~p0_dir;
 
