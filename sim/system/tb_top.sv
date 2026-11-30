@@ -159,6 +159,54 @@ module tb_top;
 			$display("%10.3f ms  PMU P0 (power) = %02h", $realtime / 1e9, pmu_p0);
 	end
 
+	// ---- +dbg_adb: each ADB command the PMU sends, as adb_bus decodes it
+	// (the first 80, then a count every 500 ms) ----
+	reg  [2:0] adb_state_d = 3'd0;
+	integer adb_n = 0, adb_rst = 0;
+	real    adb_next = 500.0;
+	reg     adb_host_d = 1'b1;
+	integer adb_edges = 0;
+	real    adb_t = 0.0;
+	always @(posedge sclk)
+		if ($test$plusargs("dbg_adb")) begin
+			adb_state_d <= emu.dc0.adb.state;
+			if (adb_state_d == 3'd2 && emu.dc0.adb.state == 3'd3) begin
+				adb_n = adb_n + 1;
+				if (adb_n <= 80)
+					$display("%10.3f ms  ADB cmd %02h", $realtime / 1e9,
+					         emu.dc0.adb.cmd);
+			end
+			if (adb_n <= 40 && emu.dc0.adb.state != adb_state_d)
+				$display("%10.3f ms  ADB state %0d -> %0d (high %0d us, low %0d us)",
+				         $realtime / 1e9, adb_state_d, emu.dc0.adb.state,
+				         emu.dc0.adb.high_us, emu.dc0.adb.low_us);
+			if (emu.dc0.adb.kbd_listen3 || emu.dc0.adb.mouse_listen3)
+				$display("%10.3f ms  ADB listen R3 %s data %04h", $realtime / 1e9,
+				         emu.dc0.adb.mouse_listen3 ? "mouse" : "kbd",
+				         emu.dc0.adb.rx_data);
+			if (emu.dc0.adb.bus_reset)
+				adb_rst = adb_rst + 1;
+			// the first 120 edges of the PMU's line drive, with the time
+			// spent in the previous level
+			adb_host_d <= emu.dc0.adb.host_n;
+			if (adb_host_d != emu.dc0.adb.host_n) begin
+				adb_edges = adb_edges + 1;
+				if (adb_edges <= 120)
+					$display("%10.3f ms  ADB host %s after %0.1f us %s, bus %0d",
+					         $realtime / 1e9,
+					         emu.dc0.adb.host_n ? "release" : "pull",
+					         ($realtime - adb_t) / 1e6,
+					         emu.dc0.adb.host_n ? "low" : "high",
+					         emu.dc0.pmu.adb_line);
+				adb_t = $realtime;
+			end
+			if ($realtime / 1e9 >= adb_next) begin
+				$display("%10.3f ms  ADB commands so far %0d, reset clocks %0d",
+				         $realtime / 1e9, adb_n, adb_rst);
+				adb_next = adb_next + 500.0;
+			end
+		end
+
 	// ---- +dbg_dl: the first download handshakes, clock by clock ----
 	integer dl_n = 0;
 	always @(posedge sclk)
