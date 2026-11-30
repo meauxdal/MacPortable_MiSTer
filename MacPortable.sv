@@ -76,8 +76,8 @@ video_freak video_freak
 `include "build_id.v" 
 localparam CONF_STR = {
 	"MacPortable;UART115200;",
-	"S2,DSKIM*DC4,Floppy 1;",
-	"S3,DSKIM*DC4,Floppy 2;",
+	"S2,DSKIM*DC*,Floppy 1;",
+	"S3,DSKIM*DC*,Floppy 2;",
 	// acts like a disk's write-protect tab. 
 	// Sampled at insert; toggling it only affects the next mount
 	"D3O9,Floppy Write Protect,Off,On;",
