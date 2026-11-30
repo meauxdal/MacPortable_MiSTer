@@ -102,9 +102,10 @@ module dataController_top(
 	input [1:0] mediaSides, // what the medium said at mount: see floppy.v
 	input [1:0] moof,       // the image is a MOOF bitstream: see floppy_moof.v
 	input seFDHD,
-	input [45:0] diskMoofBytes,
-	input [1:0] diskMFM,
-	input [1:0] diskHD,
+	// the SWIM and its two FDHDs live in rtl/portable_floppy.sv (the SE/30
+	// core's floppy stack); only its read data and the head select cross here
+	input [15:0] fdhdDataOut,
+	output hdsel,           // VIA PB5 (HDSEL): the drives' SEL line
 	output [1:0] diskEject,
 	output [1:0] diskMotor,
 	output [1:0] diskAct,
@@ -206,11 +207,12 @@ module dataController_top(
 	wire SEL;
 	wire _viaIrq, _sccIrq, sccWReq;
 	wire [15:0] viaDataOut;
-	wire [15:0] iwmDataOut, fdhdDataOut;
+	wire [15:0] iwmDataOut;
 	wire [1:0] iwmEject, iwmMotor, iwmAct;
-	wire [1:0] fdhdEject, fdhdMotor, fdhdAct;
+	wire [1:0] fdhdEject = 2'b00, fdhdMotor = 2'b00, fdhdAct = 2'b00;
 	wire [21:0] iwmReadAddrInt, iwmReadAddrExt;
-	wire [21:0] fdhdReadAddrInt, fdhdReadAddrExt;
+	wire [21:0] fdhdReadAddrInt = 22'd0, fdhdReadAddrExt = 22'd0;
+	assign hdsel = SEL;
 
 	assign diskEject = seFDHD ? fdhdEject : iwmEject;
 	assign diskMotor = seFDHD ? fdhdMotor : iwmMotor;
@@ -501,38 +503,6 @@ module dataController_top(
 		.dcd_img_mounted(dcd_img_mounted),
 		.dcd_img_size(dcd_img_size),
 		.dcd_img_readonly(dcd_img_readonly)
-	);
-
-	// SE FDHD uses a SWIM in the same address space as the SE's IWM.
-	fdhd_swim fdhd (
-		.clk(clk32),
-		.cep(clk8_en_p),
-		.cen(clk8_en_n),
-		._reset(_cpuReset && seFDHD),
-		.selectSWIM(selectIWM && seFDHD),
-		._cpuRW(_cpuRW),
-		._cpuUDS(_cpuUDS),
-		._cpuLDS(_cpuLDS),
-		.dataIn(cpuDataIn),
-		.cpuAddrRegHi(cpuAddrRegHi),
-		.SEL(SEL),
-		.driveSel(driveSel),
-		.dataOut(fdhdDataOut),
-		.insertDisk(seFDHD ? insertDisk : 2'b00),
-		.diskSides(img800k),
-		.mediaSides(mediaSides),
-		.diskTags(diskTags),
-		.diskMoofBytes(diskMoofBytes),
-		.diskMFM(diskMFM),
-		.diskHD(diskHD),
-		.diskEject(fdhdEject),
-		.diskMotor(fdhdMotor),
-		.diskAct(fdhdAct),
-		.dskReadAddrInt(fdhdReadAddrInt),
-		.dskReadAckInt(dskReadAckInt && seFDHD),
-		.dskReadAddrExt(fdhdReadAddrExt),
-		.dskReadAckExt(dskReadAckExt && seFDHD),
-		.dskReadData(memoryDataIn[7:0])
 	);
 
 	// SCC

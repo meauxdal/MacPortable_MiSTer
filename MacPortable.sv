@@ -35,7 +35,7 @@ assign {DDRAM_CLK, DDRAM_BURSTCNT, DDRAM_ADDR, DDRAM_DIN, DDRAM_BE, DDRAM_RD, DD
 `endif
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 
-assign LED_USER  = dio_download || ldr_int_busy || ldr_ext_busy || wr_int_busy || wr_ext_busy || (disk_act ^ |diskMotor);
+assign LED_USER  = dio_download || flp_busy || |flp_motor;
 assign LED_DISK  = 0;
 assign LED_POWER = 0;
 assign BUTTONS   = 0;
@@ -76,8 +76,8 @@ video_freak video_freak
 `include "build_id.v" 
 localparam CONF_STR = {
 	"MacPortable;UART115200;",
-	"S2,DSKIM*MO*DC4,Floppy 1;",
-	"S3,DSKIM*MO*DC4,Floppy 2;",
+	"S2,DSKIM*DC4,Floppy 1;",
+	"S3,DSKIM*DC4,Floppy 2;",
 	// acts like a disk's write-protect tab. 
 	// Sampled at insert; toggling it only affects the next mount
 	"D3O9,Floppy Write Protect,Off,On;",
@@ -276,7 +276,7 @@ assign sd_buff_din[5] = dcd_sd_buff_din;
 // CD-ROM drive present; disabled (status[18]) makes the target never answer
 wire cd_enable = ~status[18];
 
-// sd_buff_din[2]/[3] are driven by each drive's floppy_sd_writer
+// slots 2/3 (sd_lba, sd_buff_din) are the floppies': rtl/portable_floppy.sv
 
 wire        ioctl_write;
 reg         ioctl_wait = 0;
@@ -821,60 +821,26 @@ wire snd_advance;
 
 // floppy disk image interface
 wire dskReadAckInt;
-wire [21:0] dskReadAddrInt, dskReadAddrIntImage;
-assign dskReadAddrInt = dskReadAddrIntImage + (ldr_int_dc42 ? 22'd84 : 22'd0);
+wire [21:0] dskReadAddrInt;
 wire dskReadAckExt;
-wire [21:0] dskReadAddrExt, dskReadAddrExtImage;
-assign dskReadAddrExt = dskReadAddrExtImage + (ldr_ext_dc42 ? 22'd84 : 22'd0);
+wire [21:0] dskReadAddrExt;
 
-// floppy image loader (SD-mount -> SDRAM), shared extra-slot-3 port
-wire [21:0] ldr_int_wr_addr, ldr_ext_wr_addr;
-wire        ldr_int_wr_req,  ldr_ext_wr_req;
-wire        ldr_int_wr_ack,  ldr_ext_wr_ack;
-wire [15:0] ldr_int_wr_data, ldr_ext_wr_data;
+// the floppy stack (rtl/portable_floppy.sv) on SDRAM extra slot 3: one
+// write or read in flight at a time, on the drive's own channel
+wire [21:0] flp_load_addr, flp_fetch_addr;
+wire [15:0] flp_load_data;
+wire        flp_load_req_int, flp_load_req_ext, flp_load_ack_int, flp_load_ack_ext;
+wire        flp_fetch_req_int, flp_fetch_req_ext, flp_fetch_ack_int, flp_fetch_ack_ext;
 wire        dskLoadWrEn;
 wire        dskLoadSelExt;
-
-// floppy write-back (IWM write path -> SDRAM) shares the extra-slot-3 port
-// with the loader, which has fixed priority
-wire [21:0] wc_int_wr_addr, wc_ext_wr_addr;
-wire        wc_int_wr_req,  wc_ext_wr_req;
-wire        wc_int_wr_ack,  wc_ext_wr_ack;
-wire [15:0] wc_int_wr_data, wc_ext_wr_data;
-wire  [1:0] wc_int_wr_ds,   wc_ext_wr_ds;   // byte lanes: MOOF writes single bytes
-
-// commit notice: floppy_sd_writer queues the sector number and fetches the
-// block back out of SDRAM at write time, through the extra-slot-3 read port
-wire        wc_int_commit_done,   wc_ext_commit_done;
-wire [21:0] wc_int_commit_addr,   wc_ext_commit_addr;
-wire [21:0] wr_int_fetch_addr, wr_ext_fetch_addr;
-wire        wr_int_fetch_req,  wr_ext_fetch_req;
-wire        wr_int_fetch_ack,  wr_ext_fetch_ack;
 wire        dskLoadRdEn;
+wire  [1:0] flp_motor;
+wire        flp_busy;
+wire [15:0] flpDataOut;
+wire        flp_hdsel;
 
-// per-side combined loader-or-committer request; the loader has priority
-wire [21:0] slot3_int_addr = ldr_int_wr_req ? ldr_int_wr_addr : wc_int_wr_addr;
-wire        slot3_int_req  = ldr_int_wr_req | wc_int_wr_req;
-wire [15:0] slot3_int_data = ldr_int_wr_req ? ldr_int_wr_data : wc_int_wr_data;
-wire  [1:0] slot3_int_ds   = ldr_int_wr_req ? 2'b11           : wc_int_wr_ds;
-wire        slot3_int_ack;
-assign ldr_int_wr_ack = slot3_int_ack &  ldr_int_wr_req;
-assign wc_int_wr_ack  = slot3_int_ack & ~ldr_int_wr_req;
-
-wire [21:0] slot3_ext_addr = ldr_ext_wr_req ? ldr_ext_wr_addr : wc_ext_wr_addr;
-wire        slot3_ext_req  = ldr_ext_wr_req | wc_ext_wr_req;
-wire [15:0] slot3_ext_data = ldr_ext_wr_req ? ldr_ext_wr_data : wc_ext_wr_data;
-wire  [1:0] slot3_ext_ds   = ldr_ext_wr_req ? 2'b11           : wc_ext_wr_ds;
-wire        slot3_ext_ack;
-assign ldr_ext_wr_ack = slot3_ext_ack &  ldr_ext_wr_req;
-assign wc_ext_wr_ack  = slot3_ext_ack & ~ldr_ext_wr_req;
-
-// Per-drive write protect, latched by floppy_loader.v at mount from the
-// image's read-only flag, the OSD Floppy Write Protect, and a MOOF's own
-// WP flag.
+// OSD Floppy Write Protect: every image mounts read-only
 wire floppy_lock = status[9];
-wire wp_int = ldr_int_readonly;
-wire wp_ext = ldr_ext_readonly;
 
 wire cpu_wait_hold;  // see cpu_wait below
 
@@ -1094,26 +1060,24 @@ addrController_top ac0
 	.dskReadAddrExt(dskReadAddrExt),
 	.dskReadAckExt(dskReadAckExt),
 
-	.dskLoadAddrInt(slot3_int_addr),
-	.dskLoadReqInt(slot3_int_req),
-	.dskLoadAckInt(slot3_int_ack),
-	.dskLoadAddrExt(slot3_ext_addr),
-	.dskLoadReqExt(slot3_ext_req),
-	.dskLoadAckExt(slot3_ext_ack),
+	.dskLoadAddrInt(flp_load_addr),
+	.dskLoadReqInt(flp_load_req_int),
+	.dskLoadAckInt(flp_load_ack_int),
+	.dskLoadAddrExt(flp_load_addr),
+	.dskLoadReqExt(flp_load_req_ext),
+	.dskLoadAckExt(flp_load_ack_ext),
 	.dskLoadWrEn(dskLoadWrEn),
 	.dskLoadSelExt(dskLoadSelExt),
 
-	.dskFetchAddrInt(wr_int_fetch_addr),
-	.dskFetchReqInt(wr_int_fetch_req),
-	.dskFetchAckInt(wr_int_fetch_ack),
-	.dskFetchAddrExt(wr_ext_fetch_addr),
-	.dskFetchReqExt(wr_ext_fetch_req),
-	.dskFetchAckExt(wr_ext_fetch_ack),
+	.dskFetchAddrInt(flp_fetch_addr),
+	.dskFetchReqInt(flp_fetch_req_int),
+	.dskFetchAckInt(flp_fetch_ack_int),
+	.dskFetchAddrExt(flp_fetch_addr),
+	.dskFetchReqExt(flp_fetch_req_ext),
+	.dskFetchAckExt(flp_fetch_ack_ext),
 	.dskLoadRdEn(dskLoadRdEn)
 );
 
-wire [1:0] diskEject;
-wire [1:0] diskMotor, diskAct;
 
 dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 (
@@ -1189,44 +1153,41 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.asc_r(asc_r),
 	.loadSound(loadSound),
 
-	// floppy disk interface
-	.insertDisk({dsk_ext_ins, dsk_int_ins}),
-	.img800k({dsk_ext_ds, dsk_int_ds}),
-	.diskTags({ldr_ext_tags, ldr_int_tags}),
-	// the drive mechanism: double-sided
+	// floppy disk interface: the MacPlus IWM path stays built but idle
+	// (seFDHD = 1); the SWIM and drives are rtl/portable_floppy.sv below
+	.insertDisk(2'b00),
+	.img800k(2'b00),
+	.diskTags(2'b00),
 	.drive800k(drive800k),
-	// medium sidedness from each floppy_loader
-	.mediaSides({ldr_ext_media_ds, ldr_int_media_ds}),
-	// MOOF bitstream images (floppy_moof.v)
-	.moof({ldr_ext_is_moof, ldr_int_is_moof}),
+	.mediaSides(2'b00),
+	.moof(2'b00),
 	.seFDHD(seFDHD),
-	.diskMoofBytes({ext_moof_bytes, int_moof_bytes}),
-	.diskMFM({dsk_ext_mfm, dsk_int_mfm}),
-	.diskHD({dsk_ext_hd, dsk_int_hd}),
-	.diskEject(diskEject),
-	.dskReadAddrInt(dskReadAddrIntImage),
+	.fdhdDataOut(flpDataOut),
+	.hdsel(flp_hdsel),
+	.diskEject(),
+	.dskReadAddrInt(dskReadAddrInt),
 	.dskReadAckInt(dskReadAckInt),
-	.dskReadAddrExt(dskReadAddrExtImage),
+	.dskReadAddrExt(dskReadAddrExt),
 	.dskReadAckExt(dskReadAckExt),
-	.diskMotor(diskMotor),
-	.diskAct(diskAct),
+	.diskMotor(),
+	.diskAct(),
 
-	.writeProtect({wp_ext, wp_int}),
-	.dskWriteAddrInt(wc_int_wr_addr),
-	.dskWriteDataInt(wc_int_wr_data),
-	.dskWriteDsInt(wc_int_wr_ds),
-	.dskWriteReqInt(wc_int_wr_req),
-	.dskWriteAckInt(wc_int_wr_ack),
-	.dskWriteAddrExt(wc_ext_wr_addr),
-	.dskWriteDataExt(wc_ext_wr_data),
-	.dskWriteDsExt(wc_ext_wr_ds),
-	.dskWriteReqExt(wc_ext_wr_req),
-	.dskWriteAckExt(wc_ext_wr_ack),
+	.writeProtect(2'b11),
+	.dskWriteAddrInt(),
+	.dskWriteDataInt(),
+	.dskWriteDsInt(),
+	.dskWriteReqInt(),
+	.dskWriteAckInt(1'b0),
+	.dskWriteAddrExt(),
+	.dskWriteDataExt(),
+	.dskWriteDsExt(),
+	.dskWriteReqExt(),
+	.dskWriteAckExt(1'b0),
 
-	.dskCommitDoneInt(wc_int_commit_done),
-	.dskCommitAddrInt(wc_int_commit_addr),
-	.dskCommitDoneExt(wc_ext_commit_done),
-	.dskCommitAddrExt(wc_ext_commit_addr),
+	.dskCommitDoneInt(),
+	.dskCommitAddrInt(),
+	.dskCommitDoneExt(),
+	.dskCommitAddrExt(),
 
 	// block device interface for scsi disk
 	.img_mounted({img_mounted[4], img_mounted[1:0]}),
@@ -1263,178 +1224,60 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 
 // sd_rd/sd_wr are consumer outputs -> hps_io inputs; the SCSI, floppy and
 // HD20 requests are combined into the full VDNUM vectors here.
-wire ldr_int_sd_rd, ldr_ext_sd_rd;
-wire wr_int_sd_wr,  wr_ext_sd_wr;
-assign sd_rd = {pram_sd_rd, dcd_sd_rd, scsi_sd_rd[SCSI_CD_DEV], ldr_ext_sd_rd, ldr_int_sd_rd, scsi_sd_rd[1:0]};
-assign sd_wr = {pram_sd_wr, dcd_sd_wr, scsi_sd_wr[SCSI_CD_DEV], wr_ext_sd_wr, wr_int_sd_wr, scsi_sd_wr[1:0]};
+wire [1:0] flp_sd_rd, flp_sd_wr;
+assign sd_rd = {pram_sd_rd, dcd_sd_rd, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
+assign sd_wr = {pram_sd_wr, dcd_sd_wr, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
 
-// sd_lba is shared per slot: the loader's while it is busy, else the writer's
-wire [31:0] ldr_int_sd_lba, ldr_ext_sd_lba;
-wire [31:0] wr_int_sd_lba, wr_ext_sd_lba;
-assign sd_lba[2] = ldr_int_busy ? ldr_int_sd_lba : wr_int_sd_lba;
-assign sd_lba[3] = ldr_ext_busy ? ldr_ext_sd_lba : wr_ext_sd_lba;
-
-wire [15:0] wr_int_sd_buff_din, wr_ext_sd_buff_din;
-assign sd_buff_din[2] = wr_int_sd_buff_din;
-assign sd_buff_din[3] = wr_ext_sd_buff_din;
-
-// wr_*_busy: a queued or in-flight sd_wr, folded into LED_USER below
-wire wr_int_busy, wr_ext_busy;
-
-wire        ldr_int_done, ldr_ext_done;
-wire        ldr_int_busy, ldr_ext_busy;
-wire [63:0] ldr_int_size, ldr_ext_size;
-wire        ldr_int_readonly, ldr_ext_readonly;
-wire        ldr_int_media_ds, ldr_ext_media_ds;
-wire        ldr_int_is_moof,  ldr_ext_is_moof;
-wire        ldr_int_moof_hd,  ldr_ext_moof_hd;
-wire        ldr_int_dc42, ldr_ext_dc42, ldr_int_tags, ldr_ext_tags;
-
-floppy_loader ldr_int
-(
-	.clk_sys(clk_sys),
-	.reset(!pll_locked), // power-up only - "Apply and reset" must not abort an in-flight mount
-
-	.img_mounted(img_mounted[2]),
-	.img_size(img_size),
-	.img_readonly(img_readonly | floppy_lock),
-
-	.sd_lba(ldr_int_sd_lba),
-	.sd_rd(ldr_int_sd_rd),
-	.sd_ack(sd_ack[2]),
-
-	.sd_buff_addr(sd_buff_addr[7:0]),
-	.sd_buff_dout(sd_buff_dout),
-	.sd_buff_wr(sd_buff_wr),
-
-	.wr_addr(ldr_int_wr_addr),
-	.wr_data(ldr_int_wr_data),
-	.wr_req(ldr_int_wr_req),
-	.wr_ack(ldr_int_wr_ack),
-
-	.done(ldr_int_done),
-	.loaded_size(ldr_int_size),
-	.readonly_latched(ldr_int_readonly),
-	.media_ds(ldr_int_media_ds),
-	.is_moof(ldr_int_is_moof),
-	.is_moof_hd(ldr_int_moof_hd),
-	.is_dc42(ldr_int_dc42),
-	.has_tags(ldr_int_tags),
-	.busy(ldr_int_busy)
-);
-
-floppy_loader ldr_ext
-(
-	.clk_sys(clk_sys),
-	.reset(!pll_locked),
-
-	.img_mounted(img_mounted[3]),
-	.img_size(img_size),
-	.img_readonly(img_readonly | floppy_lock),
-
-	.sd_lba(ldr_ext_sd_lba),
-	.sd_rd(ldr_ext_sd_rd),
-	.sd_ack(sd_ack[3]),
-
-	.sd_buff_addr(sd_buff_addr[7:0]),
-	.sd_buff_dout(sd_buff_dout),
-	.sd_buff_wr(sd_buff_wr),
-
-	.wr_addr(ldr_ext_wr_addr),
-	.wr_data(ldr_ext_wr_data),
-	.wr_req(ldr_ext_wr_req),
-	.wr_ack(ldr_ext_wr_ack),
-
-	.done(ldr_ext_done),
-	.loaded_size(ldr_ext_size),
-	.readonly_latched(ldr_ext_readonly),
-	.media_ds(ldr_ext_media_ds),
-	.is_moof(ldr_ext_is_moof),
-	.is_moof_hd(ldr_ext_moof_hd),
-	.is_dc42(ldr_ext_dc42),
-	.has_tags(ldr_ext_tags),
-	.busy(ldr_ext_busy)
-);
-
-floppy_sd_writer wr_int
+// The SWIM, both FDHDs and their image chains, from the SE/30 core
+portable_floppy #(.EXT_DRIVE(1)) flp
 (
 	.clk(clk_sys),
-	.reset(!pll_locked),
+	.c16_en(clk16_en_p),
+	.reset_n(pll_locked),     // power-up only: a reset keeps the disk in
+	.mac_reset_n(_cpuReset),
 
-	.img_mounted(img_mounted[2]),
+	.selectSWIM(selectIWM),
+	._cpuUDS(_cpuUDS),
+	._cpuLDS(_cpuLDS),
+	.cpuAddrRegHi(cpuAddr[12:9]),
+	.dataIn(cpuDataOut),
+	.dataOut(flpDataOut),
+	.hdsel(flp_hdsel),
 
-	.commit_done(wc_int_commit_done),
-	.commit_addr(wc_int_commit_addr),
+	.img_mounted(img_mounted[3:2]),
+	.img_size(img_size),
+	.img_readonly(img_readonly | floppy_lock),
+	.sd_lba_int(sd_lba[2]),
+	.sd_lba_ext(sd_lba[3]),
+	.sd_rd(flp_sd_rd),
+	.sd_wr(flp_sd_wr),
+	.sd_ack(sd_ack[3:2]),
+	.sd_buff_addr(sd_buff_addr[7:0]),
+	.sd_buff_dout(sd_buff_dout),
+	.sd_buff_din_int(sd_buff_din[2]),
+	.sd_buff_din_ext(sd_buff_din[3]),
+	.sd_buff_wr(sd_buff_wr),
 
-	.readonly(ldr_int_readonly),
-	.loader_busy(ldr_int_busy),
-	// image length in 512-byte blocks (1600 for an 800K image)
-	.size_blocks(ldr_int_size[22:9]),
-
-	// the block, read back out of SDRAM at write time
-	.fetch_addr(wr_int_fetch_addr),
-	.fetch_req(wr_int_fetch_req),
-	.fetch_ack(wr_int_fetch_ack),
+	.load_addr(flp_load_addr),
+	.load_data(flp_load_data),
+	.load_req_int(flp_load_req_int),
+	.load_req_ext(flp_load_req_ext),
+	.load_ack_int(flp_load_ack_int),
+	.load_ack_ext(flp_load_ack_ext),
+	.fetch_addr(flp_fetch_addr),
+	.fetch_req_int(flp_fetch_req_int),
+	.fetch_req_ext(flp_fetch_req_ext),
+	.fetch_ack_int(flp_fetch_ack_int),
+	.fetch_ack_ext(flp_fetch_ack_ext),
 	.fetch_data(sdram_out),
 
-	.sd_lba(wr_int_sd_lba),
-	.sd_wr(wr_int_sd_wr),
-	.sd_ack(sd_ack[2]),
-
-	.sd_buff_addr(sd_buff_addr[7:0]),
-	.sd_buff_din(wr_int_sd_buff_din),
-
-	.busy(wr_int_busy)
+	.motor(flp_motor),
+	.busy(flp_busy)
 );
 
-floppy_sd_writer wr_ext
-(
-	.clk(clk_sys),
-	.reset(!pll_locked),
-
-	.img_mounted(img_mounted[3]),
-
-	.commit_done(wc_ext_commit_done),
-	.commit_addr(wc_ext_commit_addr),
-
-	.readonly(ldr_ext_readonly),
-	.loader_busy(ldr_ext_busy),
-	.size_blocks(ldr_ext_size[22:9]),
-
-	.fetch_addr(wr_ext_fetch_addr),
-	.fetch_req(wr_ext_fetch_req),
-	.fetch_ack(wr_ext_fetch_ack),
-	.fetch_data(sdram_out),
-
-	.sd_lba(wr_ext_sd_lba),
-	.sd_wr(wr_ext_sd_wr),
-	.sd_ack(sd_ack[3]),
-
-	.sd_buff_addr(sd_buff_addr[7:0]),
-	.sd_buff_din(wr_ext_sd_buff_din),
-
-	.busy(wr_ext_busy)
-);
-
-// word written into SDRAM when dskLoadWrEn is high; dskLoadSelExt is held
-// for the whole grant cycle, the ack pulse comes too late for CAS
-wire [15:0] slot3_wr_data = dskLoadSelExt ? slot3_ext_data : slot3_int_data;
-wire  [1:0] slot3_wr_ds   = dskLoadSelExt ? slot3_ext_ds   : slot3_int_ds;
-
-// declared out here, not as a static local with an initializer: the
-// simulator would reinitialize that on every pass through the block
-reg disk_act;
-integer timeout = 0;
-always @(posedge clk_sys) begin
-	if(timeout) begin
-		timeout <= timeout - 1;
-		disk_act <= 1;
-	end else begin
-		disk_act <= 0;
-	end
-
-	if(|diskAct) timeout <= 500000;
-end
+// word written into SDRAM when dskLoadWrEn is high (held for the grant)
+wire [15:0] slot3_wr_data = flp_load_data;
+wire  [1:0] slot3_wr_ds   = 2'b11;
 
 //////////////////////// DOWNLOADING ///////////////////////////
 
@@ -1455,67 +1298,11 @@ assign pmu_rom_wr = ioctl_write && pmu_rom_load && ioctl_addr[24:13] == 12'd0;
 always @(posedge clk_sys)
 	pmu_reset <= ~pll_locked || status[0] || buttons[1] || RESET || pmu_rom_load;
 
-// good floppy image sizes are 819200 bytes and 409600 bytes; a MOOF image
-// of either kind counts by its INFO disk type (the loader's media_ds)
-reg dsk_int_ds, dsk_ext_ds;  // 819,200-byte or 800K MOOF image inserted
-reg dsk_int_ss, dsk_ext_ss;  // 409,600-byte or 400K MOOF image inserted
-
-// MFM media is available through the SE FDHD's SWIM.
-reg dsk_int_mfm, dsk_ext_mfm;
-wire dsk_int_ins = dsk_int_ds || dsk_int_ss || (seFDHD && dsk_int_mfm);
-wire dsk_ext_ins = dsk_ext_ds || dsk_ext_ss || (seFDHD && dsk_ext_mfm);
-wire dsk_int_hd = dsk_int_mfm && (ldr_int_moof_hd || ldr_int_size == 64'd1474560);
-wire dsk_ext_hd = dsk_ext_mfm && (ldr_ext_moof_hd || ldr_ext_size == 64'd1474560);
-wire [22:0] int_moof_bytes = ldr_int_is_moof && dsk_int_ins ? ldr_int_size[22:0] : 23'd0;
-wire [22:0] ext_moof_bytes = ldr_ext_is_moof && dsk_ext_ins ? ldr_ext_size[22:0] : 23'd0;
-
-// insertDisk goes true only once ldr_*_done fires (the whole image is in
-// SDRAM) and drops on a remount, so nothing reads mid-reload
-always @(posedge clk_sys) begin
-	if (img_mounted[2]) begin
-		dsk_int_ds <= 1'b0;
-		dsk_int_ss <= 1'b0;
-		dsk_int_mfm <= 1'b0;
-	end
-	else if (ldr_int_done) begin
-		dsk_int_ds <= ldr_int_is_moof ? (!ldr_int_moof_hd && ldr_int_media_ds) : (ldr_int_size == 64'd819200);
-		dsk_int_ss <= ldr_int_is_moof ? (!ldr_int_moof_hd && !ldr_int_media_ds) : (ldr_int_size == 64'd409600);
-		dsk_int_mfm <= ldr_int_is_moof ? ldr_int_moof_hd :
-		               (ldr_int_size == 64'd737280 || ldr_int_size == 64'd1474560);
-	end
-
-	if(diskEject[0]) begin
-		dsk_int_ds <= 0;
-		dsk_int_ss <= 0;
-		dsk_int_mfm <= 0;
-	end
-end	
-
-always @(posedge clk_sys) begin
-	if (img_mounted[3]) begin
-		dsk_ext_ds <= 1'b0;
-		dsk_ext_ss <= 1'b0;
-		dsk_ext_mfm <= 1'b0;
-	end
-	else if (ldr_ext_done) begin
-		dsk_ext_ds <= ldr_ext_is_moof ? (!ldr_ext_moof_hd && ldr_ext_media_ds) : (ldr_ext_size == 64'd819200);
-		dsk_ext_ss <= ldr_ext_is_moof ? (!ldr_ext_moof_hd && !ldr_ext_media_ds) : (ldr_ext_size == 64'd409600);
-		dsk_ext_mfm <= ldr_ext_is_moof ? ldr_ext_moof_hd :
-		               (ldr_ext_size == 64'd737280 || ldr_ext_size == 64'd1474560);
-	end
-
-	if(diskEject[1]) begin
-		dsk_ext_ds <= 0;
-		dsk_ext_ss <= 0;
-		dsk_ext_mfm <= 0;
-	end
-end
-
 // ROM slots are 512KB apart in the ROM region (rtl/sdram_map.vh)
 reg [20:0] dio_a;
 reg [15:0] dio_data;
 reg        dio_write;
-reg        old_cyc = 0;   // module scope: see disk_act above
+reg        old_cyc = 0;   // module scope, not a static local with an initializer
 
 always @(posedge clk_sys) begin
 	if(ioctl_write) begin

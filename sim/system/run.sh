@@ -47,12 +47,13 @@ verilator --binary --timing -j 0 -O3 --x-assign fast --x-initial fast \
 	"$REPO/sys/video_freak.sv" "$REPO/sys/math.sv" via6522.v \
 	"$R/fx68k/fx68k.sv" "$R/fx68k/fx68kAlu.sv" "$R/fx68k/uaddrPla.sv" \
 	"$R/scsi.v" "$R/ncr5380.sv" "$R/cd_audio.sv" "$R/cd_mix.v" \
-	"$R/floppy_track_encoder.v" "$R/dc42_header.v" \
-	"$R/floppy_track_decoder.v" "$R/floppy_write_committer.v" \
-	"$R/floppy_loader.v" "$R/floppy_sd_writer.v" "$R/floppy.v" \
+	"$R/floppy_track_encoder.v" "$R/floppy_track_decoder.v" \
+	"$R/floppy_write_committer.v" "$R/floppy.v" \
 	"$R/floppy_moof.v" "$R/adb_bus.sv" "$R/scc.v" \
-	"$R/uart/txuart.v" "$R/uart/rxuart.v" "$R/iwm.v" "$R/fdhd_swim.v" \
-	"$R/fdhd_floppy.v" "$R/fdhd_moof.v" "$R/mfm_track_encoder.v" \
+	"$R/uart/txuart.v" "$R/uart/rxuart.v" "$R/iwm.v" \
+	"$R/se30_swim.v" "$R/se30_fdhd.v" "$R/se30_flp_loader.v" \
+	"$R/se30_flp_encoder.v" "$R/se30_flp_decoder.v" "$R/se30_flp_sdwriter.v" \
+	"$R/se30_flp_dkmux.v" "$R/portable_floppy.sv" \
 	"$R/dcd.v" "$R/dcd_link.v" "$R/dcd_disk.v" "$R/disk_pwm_duty.v" \
 	"$R/addrDecoder.v" "$R/addrController_top.v" "$R/cpu_wait.v" \
 	"$R/pmu/m740.sv" "$R/pmu/m50753.sv" "$R/pmu/pmu_glue.sv" \
