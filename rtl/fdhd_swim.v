@@ -700,7 +700,9 @@ module fdhd_swim
 		q6Next <= q6;
 		q7Next <= q7;
 
-		if (!ism_mode && selectSWIM == 1'b1 && _cpuUDS == 1'b0) begin
+		// either strobe: see BYTE LANE at the ports. The SE FDHD and the
+		// Portable reach the controller at odd addresses, on LDS alone.
+		if (!ism_mode && swim_acc) begin
 			case (cpuAddrRegHi[3:1])
 				3'h0: // ca0
 					ca0Next <= cpuAddrRegHi[0];
@@ -851,7 +853,7 @@ module fdhd_swim
 			// to the data register if a drive is enabled, else to the IWM mode
 			// register. The IWM->ISM switch detector no longer lives here —
 			// it keys on offset-0xF accesses (F1), see below.
-			if (_cpuRW == 0 && selectSWIM == 1'b1 && _cpuUDS == 1'b0 && !ism_mode) begin
+			if (_cpuRW == 0 && swim_acc && !ism_mode) begin
 				if ({q7Next,q6Next} == 2'b11) begin
 					if (diskEnableExt | diskEnableInt)
 						writeData <= dataInLo;
@@ -1085,7 +1087,7 @@ module fdhd_swim
 	// ================================================================
 	// IWM read data latch (unchanged from original)
 	// ================================================================
-	wire iwmRead = (_cpuRW == 1'b1 && selectSWIM == 1'b1 && _cpuUDS == 1'b0 && !ism_mode);
+	wire iwmRead = (_cpuRW == 1'b1 && swim_acc && !ism_mode);
 	// Access-END edge, so the latch-clear one-shot fires once per read instead
 	// of being retriggered for the whole (E-paced, ~10 cen) VPA access — see
 	// the readLatchClearTimer comment below.
