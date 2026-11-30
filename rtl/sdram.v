@@ -147,7 +147,10 @@ always @(posedge clk_64) begin
 			{oe_latch, we_latch} <= {oe, we};
 			if (we || oe) begin
 				sd_cmd <= CMD_ACTIVE;
-				sd_addr <= { 1'b0, addr[19:8] };
+				// A12 carries word address bit 23: the region map
+				// (sdram_map.vh) spans 16M words, a 32MB module's
+				// full 13 row bits
+				sd_addr <= { addr[23], addr[19:8] };
 				sd_ba <= addr[21:20];
 			end
 		// ------------------------ no access --------------------------
