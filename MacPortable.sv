@@ -1421,10 +1421,11 @@ floppy_sd_writer wr_ext
 wire [15:0] slot3_wr_data = dskLoadSelExt ? slot3_ext_data : slot3_int_data;
 wire  [1:0] slot3_wr_ds   = dskLoadSelExt ? slot3_ext_ds   : slot3_int_ds;
 
+// declared out here, not as a static local with an initializer: the
+// simulator would reinitialize that on every pass through the block
 reg disk_act;
+integer timeout = 0;
 always @(posedge clk_sys) begin
-	integer timeout = 0;
-
 	if(timeout) begin
 		timeout <= timeout - 1;
 		disk_act <= 1;
@@ -1514,10 +1515,9 @@ end
 reg [20:0] dio_a;
 reg [15:0] dio_data;
 reg        dio_write;
+reg        old_cyc = 0;   // module scope: see disk_act above
 
 always @(posedge clk_sys) begin
-	reg old_cyc = 0;
-
 	if(ioctl_write) begin
 		dio_data <= {ioctl_data[7:0], ioctl_data[15:8]};
 		dio_a <= dio_rom_addr;
