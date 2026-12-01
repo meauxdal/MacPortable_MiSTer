@@ -43,6 +43,20 @@ There's no power switch: after a core load or reset, press a key to turn the Por
 - `schematics/`: Apple logic board schematic 050-0219 rev C (19 sheets, scanned) and a KiCad redraw of the M5126 RAM card logic.
 - `rom/`: Portable ROM `96CA3846` and backlit/PowerBook 100 ROM `96645F9C`. PMU firmware `PMU - Macintosh Portable, PowerBook 100.bin` (6144 bytes).
 
+## Technical documents (RetroDocs)
+
+`C:\Workspace\Git\RetroDocs\apple` holds Apple's own documentation; check it before relying on MAME. `pdftotext -layout` extracts text for grepping (the Guide's scan runs words together). The Portable-relevant files:
+
+- `guides/guide_to_macintosh_family_hardware_2e.pdf`: the main Portable reference. Chapter 3 has the Portable address map and CPU GLU bus behaviour (every address gets /DTACK, VPA at `$FF0000-$FFFFFF`, no bus errors); later chapters cover the Power Manager (M50753), VIA, SWIM, SCC, sound and the display.
+- `schematics/apple/portable_m5120.pdf` (the same as this repo's `schematics/`) and `schematics/portable_m5126_ramlogic.pdf` (RAM card logic).
+- `bitsavers/pdf/apple/mac/powerbook/100/`: the PowerBook 100 Developer Note (1991), its schematic (Jan 1991), Service Source and a repair guide. `schematics/apple/powerbook_100_EVT2.pdf` is an earlier schematic.
+- `bitsavers/pdf/apple/disk/sony/`: SWIM chip spec (1987-07), SWIM Chip User's Reference (1988-01), SWIM 343S0061-A (1988), IWM software control and undocumented features, and the later SWIM2/SWIM3 and IOP SWIM driver specs.
+- `bitsavers/pdf/apple/mac/ers/VIA_Cell_Preliminary_Specification_Nov1989.pdf`: Apple's VIA cell.
+- `bitsavers/pdf/apple/mac/mess/`: MESS wiki notes on the M50753 PMUs (port assignments; the Portable/PB100 PMU differs from later ones in command `$78`), the EASC, and Mac technical notes.
+- `bitsavers/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf`, `inside-macintosh-1992-1994/1994-devices.pdf` (Power Manager, SCSI, serial and disk drivers), `PN_072-0228_Apple_Service_Technical_Procedures_Macintosh_Family_Volume_Two-Mar_1992.pdf`.
+
+Not there: a Zilog Z8530 datasheet, an R65C22 or NCR 5380 datasheet, and a Portable-specific developer note.
+
 ## MAME reference
 
 Use MAME 0.289 (`C:\Workspace\Git\mame0289b_x64\mame.exe`), not older builds: the Portable driver and its chips changed in ways that matter. The macprtb ROM set is in `C:\Games\mame-windows-gcc-0.275-nightly\roms` (pass it with `-rompath`); the missing `342s0740-2.12l` warning is expected. Keep `-cfg_directory`, `-nvram_directory` and `-diff_directory` in a scratch folder so runs start clean. A 70 s `-nothrottle` floppy boot takes about 10 s of wall time.
