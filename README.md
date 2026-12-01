@@ -12,7 +12,7 @@ Put these files in `/media/fat/games/MacPortable`:
 | `boot1.rom` | Macintosh Portable (backlit) / PowerBook 100, ROM `96645F9C` | 256 KB | `dd390f7c86a730caac46fd522f8b2665` |
 | `boot2.rom` | Power Manager (PMU) firmware, Portable / PowerBook 100 | 6 KB | `984fdc07ffdeeddd444ac3e8560835a3` |
 
-`boot2.rom` is always needed. Of the other two, you only need the one for the model picked in the OSD (Model: Portable uses `boot0.rom`, Backlit/PB100 uses `boot1.rom`).
+`boot2.rom` is always needed. Of the other two, you only need the one for the model picked in the OSD (Model: Portable uses `boot0.rom`, PowerBook 100 uses `boot1.rom`).
 
 ## Use
 

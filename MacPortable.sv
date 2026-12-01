@@ -94,11 +94,11 @@ localparam CONF_STR = {
 	"D3SC5,HDAIMGVHD,HD20;",
 	"-;",
 	// Model, CPU and Memory are sampled at reset; Speed applies live.
-	// Model picks the Mac ROM: v1 (boot0.rom, Portable M5120) or v2
-	// (boot1.rom, the backlit Portable M5126 and the PowerBook 100). Memory is
+	// Model picks the Mac ROM: v1 (boot0.rom, Portable M5120 and backlit
+	// M5126) or v2 (boot1.rom, the PowerBook 100's patched ROM). Memory is
 	// the 1 MB on the board plus an expansion card, up to 9 MB (MAME offers
 	// all but 3 MB); bits 1-4, where the Plus model list was.
-	"OJ,Model,Portable,Backlit/PB100;",
+	"OJ,Model,Portable,PowerBook 100;",
 	"ODE,CPU,68000,68010,68020;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
 	"O5,Speed,16MHz,8MHz;",

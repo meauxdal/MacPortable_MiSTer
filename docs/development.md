@@ -30,8 +30,8 @@ Copy these files to `games/MacPortable` on the SD card:
 
 | File | Contents | Used by |
 | --- | --- | --- |
-| `boot0.rom` | v1 Mac ROM `96CA3846` (256K) | Model: Portable (M5120) |
-| `boot1.rom` | v2 Mac ROM `96645F9C` (256K) | Model: Backlit/PB100 (backlit Portable M5126, PowerBook 100) |
+| `boot0.rom` | v1 Mac ROM `96CA3846` (256K) | Model: Portable (M5120 and backlit M5126) |
+| `boot1.rom` | v2 Mac ROM `96645F9C` (256K) | Model: PowerBook 100 |
 | `boot2.rom` | Power Manager firmware, `PMU - Macintosh Portable, PowerBook 100.bin` (6K) | both |
 
 Only the ROM for the selected model is needed, plus `boot2.rom`.
