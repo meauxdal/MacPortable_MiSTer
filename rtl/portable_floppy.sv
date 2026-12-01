@@ -36,8 +36,11 @@
 
 `timescale 1ns/1ps
 
+// EXT_DRIVE stays 0 for the whole of bring-up: an external drive confounds
+// the startup symptoms.  Only the user turns it back on, at the end of
+// development (with MacPortable.sv's S3 OSD line).
 module portable_floppy #(
-	parameter EXT_DRIVE = 1
+	parameter EXT_DRIVE = 0
 ) (
 	input         clk,            // clk_sys, 2 x C16M
 	input         c16_en,         // C16M

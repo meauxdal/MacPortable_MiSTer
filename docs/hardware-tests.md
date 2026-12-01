@@ -9,7 +9,7 @@ The user runs the same two tests every time unless noted:
 
 ## Next build (56bad80 and later): external drive removed
 
-56bad80 builds with `EXT_DRIVE(0)` and no Floppy 2 OSD slot, as the user asked. Not yet built or tested. Watch whether the unreadable-disk dialogs change.
+56bad80 builds with `EXT_DRIVE(0)` and no Floppy 2 OSD slot, as the user asked; `portable_floppy`'s own default is also 0. The external drive stays off for all of development, as a confounder of the startup symptoms, until the user explicitly says to bring it back (planned for the very end). Not yet built or tested. Watch whether the unreadable-disk dialogs change.
 
 ## A10 (0f64473, VIA PB4 drive select), 2026-12-01
 
