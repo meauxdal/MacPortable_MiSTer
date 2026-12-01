@@ -77,7 +77,8 @@ video_freak video_freak
 localparam CONF_STR = {
 	"MacPortable;UART115200;",
 	"S2,DSKIM*DC*,Floppy 1;",
-	"S3,DSKIM*DC*,Floppy 2;",
+	// No external drive during development (EXT_DRIVE(0) below):
+	// "S3,DSKIM*DC*,Floppy 2;",
 	// acts like a disk's write-protect tab. 
 	// Sampled at insert; toggling it only affects the next mount
 	"D3O9,Floppy Write Protect,Off,On;",
@@ -1229,8 +1230,10 @@ wire [1:0] flp_sd_rd, flp_sd_wr;
 assign sd_rd = {pram_sd_rd, dcd_sd_rd, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
 assign sd_wr = {pram_sd_wr, dcd_sd_wr, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
 
-// The SWIM, both FDHDs and their image chains, from the SE/30 core
-portable_floppy #(.EXT_DRIVE(1)) flp
+// The SWIM, its FDHDs and their image chains, from the SE/30 core.  The
+// external drive is left out during development (its OSD slot S3 too);
+// EXT_DRIVE(1) puts it back.
+portable_floppy #(.EXT_DRIVE(0)) flp
 (
 	.clk(clk_sys),
 	.c16_en(clk16_en_p),
