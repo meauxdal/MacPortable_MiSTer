@@ -36,11 +36,17 @@ module m50753
 	input  wire [12:0] rom_addr,
 	input  wire [7:0]  rom_data,
 
-	// external RAM write, accepted when ram_ready is high
-	input  wire        ram_wr,
-	input  wire [7:0]  ram_addr,
-	input  wire [7:0]  ram_data,
-	output wire        ram_ready,
+	// second RAM port for the outside world (clock seed, PRAM image):
+	// ext_q is ram[ext_addr] one clock after the address is presented.
+	// Writes to $C0 and up are ignored.
+	input  wire        ext_we,
+	input  wire [7:0]  ext_addr,
+	input  wire [7:0]  ext_din,
+	output reg  [7:0]  ext_q,
+
+	// the CPU's own RAM writes, for observers: a one-clock pulse
+	output wire        cpu_ram_wr,
+	output wire [7:0]  cpu_ram_addr,
 
 	// ports: pin value read = (pin_in & ~dir) | (latch & dir)
 	input  wire [7:0]  p0_in, p1_in, p2_in, p3_in,
@@ -125,15 +131,22 @@ module m50753
 		rom_q <= rom[rom_index];
 	end
 
-	// Share the write port with the CPU, which has priority.
-	wire cpu_ram_wr = we && sel_ram;
-	assign ram_ready = !cpu_ram_wr;
-	wire [7:0] ram_write_addr = cpu_ram_wr ? addr[7:0] : ram_addr;
-	wire [7:0] ram_write_data = cpu_ram_wr ? dout : ram_data;
+	// True dual-port: port A is the CPU's (one address for its reads and
+	// writes), port B the outside world's. Both may write in the same
+	// clock; only the same address at once is undefined, and the users
+	// keep apart (the CPU leaves PRAM alone while the 68000, which asks
+	// for PRAM changes, is held in reset for an image load).
+	assign cpu_ram_wr   = we && sel_ram;
+	assign cpu_ram_addr = addr[7:0];
 	always @(posedge clk) begin
-		if (cpu_ram_wr || (ram_wr && ram_addr < 8'hC0))
-			ram[ram_write_addr] <= ram_write_data;
+		if (cpu_ram_wr)
+			ram[addr[7:0]] <= dout;
 		ram_q <= ram[addr[7:0]];
+	end
+	always @(posedge clk) begin
+		if (ext_we && ext_addr < 8'hC0)
+			ram[ext_addr] <= ext_din;
+		ext_q <= ram[ext_addr];
 	end
 
 	// -------------------------------------------------------------------

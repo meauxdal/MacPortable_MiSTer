@@ -77,13 +77,13 @@ module dataController_top(
 	input serialCTS,
 	output serialRTS,
 
-	// RTC
-	input [32:0] timestamp,
-	// PRAM host port for the .NVR image, see rtl/rtc.v
+	// PRAM host port for the .NVR image: the PMU's RAM, see
+	// rtl/pmu/pmu_glue.sv
 	input        pram_host_we,
 	input  [7:0] pram_host_addr,
 	input  [7:0] pram_host_din,
 	output [7:0] pram_host_dout,
+	input        pram_host_reading,
 	output       pram_guest_wr,
 
 	// Native vertical blank for the PMU and VIA.
@@ -381,7 +381,13 @@ module dataController_top(
 		.adb_dev_n  ( adbDev_n ),
 		.cpu_run    ( pmuCpuRun ),
 		.disp_blank ( dispBlank ),
-		.power      (  )
+		.power      (  ),
+		.pram_we      ( pram_host_we ),
+		.pram_addr    ( pram_host_addr ),
+		.pram_din     ( pram_host_din ),
+		.pram_dout    ( pram_host_dout ),
+		.pram_reading ( pram_host_reading ),
+		.pram_changed ( pram_guest_wr )
 	);
 
 	assign viaDataOut[7:0] = 8'hEF;
@@ -419,28 +425,6 @@ module dataController_top(
 		.cb2_t      (cb2_t),
 
 		.irq        (viaIrq)
-	);
-
-	// Plus RTC, cut off from the VIA: the Portable keeps its clock and
-	// PRAM in the PMU's RAM. Kept for the .NVR host port until that moves.
-	wire _rtccs   = 1'b1;
-	wire rtcck    = 1'b0;
-	wire rtcdat_i = 1'b1;
-	wire rtcdat_o;
-
-	rtc pram (
-		.clk        (clk32),
-		.reset      (!_cpuReset),
-		.timestamp  (timestamp),
-		._cs        (_rtccs),
-		.ck         (rtcck),
-		.dat_i      (rtcdat_i),
-		.dat_o      (rtcdat_o),
-		.host_we    (pram_host_we),
-		.host_addr  (pram_host_addr),
-		.host_din   (pram_host_din),
-		.host_dout  (pram_host_dout),
-		.guest_wr   (pram_guest_wr)
 	);
 
 	wire cb2_o, cb2_t;

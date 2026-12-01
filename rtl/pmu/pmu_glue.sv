@@ -49,7 +49,17 @@ module pmu_glue
 
 	output wire        cpu_run,      // 0 = hold the 68000 in reset
 	output wire        disp_blank,   // 1 = backlight / display off
-	output wire [7:0]  power         // P0 pins, for later (SYS_PWR/ = 7)
+	output wire [7:0]  power,        // P0 pins, for later (SYS_PWR/ = 7)
+
+	// PRAM image (.NVR) port; see "PRAM" below. pram_dout is the byte at
+	// pram_addr one clock after the address is presented.
+	input  wire        pram_we,
+	input  wire [7:0]  pram_addr,    // image byte offset
+	input  wire [7:0]  pram_din,
+	output wire [7:0]  pram_dout,
+	input  wire        pram_reading, // a save is reading: keep the port's
+	                                 // address steady
+	output wire        pram_changed  // pulse: the firmware wrote PRAM
 );
 
 	// -------------------------------------------------------------------
@@ -119,13 +129,43 @@ module pmu_glue
 		end
 	end
 
+	// PRAM. The firmware keeps the 128 PRAM bytes at RAM $2F-$AE and their
+	// sum at $AF (routine $EF84: one CLC, then ADC over the block, so each
+	// carry feeds the next add). It checks them only at its reset:
+	// a mismatch, or a matching sum over all-zero PRAM, makes it zero the
+	// block and store its own defaults. Commands $31 (PRAM write) and $32
+	// (XPRAM write) store at $2F + address and then refresh $AF; classic
+	// PRAM bytes share XPRAM's offsets ($08-$0B, $10-$1F). The Mac OS maps
+	// XPRAM $00-$1F, $40-$5F, $70-$8F and $E0-$FF onto $00-$7F.
+	//
+	// The .NVR image holds the block as the firmware stores it: image
+	// bytes 0-127 are $2F-$AE and byte 128 is the sum at $AF. Bytes
+	// 129-255 read as zero and ignore writes. Keeping the sum lets the
+	// firmware reject a damaged image at its next reset.
+	wire       pram_in_image = pram_addr <= 8'd128;
+	reg        pram_in_image_q = 1'b0;
+	wire [7:0] ext_q;
+	always @(posedge clk) pram_in_image_q <= pram_in_image;
+	assign pram_dout = pram_in_image_q ? ext_q : 8'h00;
+
+	wire       cpu_ram_wr;
+	wire [7:0] cpu_ram_addr;
+	assign pram_changed = cpu_ram_wr && cpu_ram_addr >= 8'h2F && cpu_ram_addr <= 8'hAF;
+
 	// Firmware owns the clock once seeded. Write the four big-endian bytes
 	// only once per assertion, or when the first timestamp arrives during it.
+	// The seed shares the outside port with the PRAM image: image writes go
+	// first, and the seed waits while a save reads.
 	reg        clock_seeded = 1'b0;
 	reg [2:0]  clock_bytes_left = 3'd0;
 	reg [31:0] clock_seed;
 	wire       ram_wr = clock_bytes_left != 0;
-	wire       ram_ready;
+	wire       ram_ready = !pram_we && !pram_reading;
+	wire       seed_we = ram_wr && ram_ready;
+	wire       ext_we = pram_we ? pram_in_image : seed_we;
+	wire [7:0] ext_addr = seed_we ? 8'h29 - {5'd0, clock_bytes_left}
+	                              : 8'h2F + pram_addr;
+	wire [7:0] ext_din = seed_we ? clock_seed[31:24] : pram_din;
 	always @(posedge clk) begin
 		if (reset || power[7]) begin
 			clock_seeded <= 1'b0;
@@ -155,10 +195,12 @@ module pmu_glue
 		.rom_wr     ( pmu_rom_wr ),
 		.rom_addr   ( pmu_rom_addr ),
 		.rom_data   ( pmu_rom_data ),
-		.ram_wr     ( ram_wr ),
-		.ram_addr   ( 8'h29 - {5'd0, clock_bytes_left} ),
-		.ram_data   ( clock_seed[31:24] ),
-		.ram_ready  ( ram_ready ),
+		.ext_we     ( ext_we ),
+		.ext_addr   ( ext_addr ),
+		.ext_din    ( ext_din ),
+		.ext_q      ( ext_q ),
+		.cpu_ram_wr   ( cpu_ram_wr ),
+		.cpu_ram_addr ( cpu_ram_addr ),
 
 		.p0_in      ( 8'hFF ),
 		.p1_in      ( {4'b0000, 1'b1, 1'b0, anykey, 1'b0} ),  // 3: on charger

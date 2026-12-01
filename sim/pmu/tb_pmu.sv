@@ -27,6 +27,12 @@ module tb_pmu;
 	wire [7:0] power;
 	wire       cpu_run;
 
+	// .NVR image port, driven by +check_pram below
+	reg        pram_we = 1'b0;
+	reg  [7:0] pram_addr = 8'd0, pram_din = 8'd0;
+	wire [7:0] pram_dout;
+	wire       pram_changed;
+
 	pmu_glue glue
 	(
 		.clk        ( clk ),
@@ -46,8 +52,86 @@ module tb_pmu;
 		.adb_dev_n  ( 1'b1 ),
 		.cpu_run    ( cpu_run ),
 		.disp_blank ( ),
-		.power      ( power )
+		.power      ( power ),
+		.pram_we      ( pram_we ),
+		.pram_addr    ( pram_addr ),
+		.pram_din     ( pram_din ),
+		.pram_dout    ( pram_dout ),
+		.pram_reading ( 1'b0 ),
+		.pram_changed ( pram_changed )
 	);
+
+	// +check_pram: the .NVR image port against the firmware's own PRAM
+	// check. A blank PMU stores its defaults ($4E $3E $C8 at image $42-$44)
+	// with a matching sum at image byte 128; an image with a good sum
+	// survives a PMU reset; one with a bad sum is replaced by the defaults.
+	integer    pram_changes = 0;
+	always @(posedge clk) if (pram_changed) pram_changes <= pram_changes + 1;
+
+	reg [7:0] img [0:255];
+	task automatic pram_read_all;
+		integer a;
+		for (a = 0; a < 256; a = a + 1) begin
+			@(negedge clk) pram_addr = a;
+			@(negedge clk) img[a] = pram_dout;
+		end
+	endtask
+	task automatic pram_write(input integer a, input [7:0] d);
+		@(negedge clk) begin pram_we = 1; pram_addr = a; pram_din = d; end
+		@(negedge clk) pram_we = 0;
+	endtask
+	// the firmware's sum ($EF84): one CLC, then ADC over the block, so each
+	// carry goes into the next byte's add
+	function automatic [7:0] img_sum;
+		integer a;
+		reg [8:0] s;
+		s = 0;
+		for (a = 0; a < 128; a = a + 1) s = s[7:0] + img[a] + s[8];
+		img_sum = s[7:0];
+	endfunction
+	task automatic pmu_restart;
+		@(negedge clk) reset = 1;
+		repeat (20) @(negedge clk);
+		reset = 0;
+		#50_000_000;
+	endtask
+	task automatic expect_defaults(input string when);
+		integer a;
+		pram_read_all;
+		for (a = 0; a < 256; a = a + 1)
+			if (img[a] !== ((a == 'h42) ? 8'h4E : (a == 'h43) ? 8'h3E :
+			                (a == 'h44) ? 8'hC8 : (a == 128) ? 8'h55 : 8'h00))
+				$fatal(1, "%s: image byte %0d = %02x, expected the firmware defaults",
+				       when, a, img[a]);
+	endtask
+
+	reg pram_checked = 0;
+	initial if ($test$plusargs("check_pram")) begin
+		integer a;
+		wait (!reset);
+		#50_000_000;
+		expect_defaults("blank PMU");
+		if (pram_changes == 0) $fatal(1, "pram_changed never pulsed");
+
+		for (a = 0; a < 128; a = a + 1) img[a] = a ^ 8'h5A;
+		for (a = 0; a < 128; a = a + 1) pram_write(a, img[a]);
+		pram_write(128, img_sum());
+		pram_write(200, 8'hA5);              // outside the image: ignored
+		pmu_restart;
+		pram_read_all;
+		for (a = 0; a < 128; a = a + 1)
+			if (img[a] !== (a ^ 8'h5A))
+				$fatal(1, "good image byte %0d = %02x after PMU reset", a, img[a]);
+		for (a = 129; a < 256; a = a + 1)
+			if (img[a] !== 8'h00)
+				$fatal(1, "image byte %0d = %02x, expected 0", a, img[a]);
+
+		pram_write(128, img_sum() ^ 8'h01);
+		pmu_restart;
+		expect_defaults("bad sum");
+		pram_checked = 1;
+		$display("PASS: PRAM image kept with a good sum, replaced by defaults with a bad one");
+	end
 
 	wire [7:0] p0_out = glue.p0_out, p1_out = glue.p1_out;
 	wire [7:0] p2_out = glue.p2_out, p3_out = glue.p3_out;
@@ -146,6 +230,8 @@ module tb_pmu;
 		$fclose(trace);
 		if ($test$plusargs("check_clock") && !clock_checked)
 			$fatal(1, "PMU did not complete power-on in %0d ms", ms);
+		if ($test$plusargs("check_pram") && !pram_checked)
+			$fatal(1, "PRAM check did not finish in %0d ms", ms);
 		test_passed = 1;
 		$finish;
 	end

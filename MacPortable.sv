@@ -119,7 +119,8 @@ localparam CONF_STR = {
 
 	"P2,Advanced;",
 	"P2-;",
-	// the 256 PRAM bytes, kept across core loads (PRAM image block below);
+	// the PMU's 128 PRAM bytes, kept across core loads (PRAM image block
+	// below);
 	"P2SC6,NVR,PRAM image;",
 	// bit 20 has never been used: a momentary option on a bit an old saved
 	// config left set would fire at every core load
@@ -220,7 +221,9 @@ end
 // The Power Manager has its own reset: the 68000's RESET instruction and
 // the PRAM hold (both in n_reset) must not touch it, or the Mac would
 // power itself off at boot. It restarts in its power-off loop and waits
-// for a key press, as the real machine does after a battery swap.
+// for a key press, as the real machine does after a battery swap. The
+// OSD's Clear PRAM is that battery swap, so it does reset the PMU (PRAM
+// image block below).
 //
 // Its firmware download is under DOWNLOADING below.
 reg  pmu_reset = 1'b1;
@@ -466,21 +469,28 @@ wire       seFDHD      = 1'b1;
 wire [1:0] romSlot     = {1'b0, status_model};
 
 /////////////////////////////  PRAM image  /////////////////////////////
-// PRAM persistence, after MacLC.sv. Sector 0 of a .NVR image on slot 6
-// holds the 256 XPRAM bytes (the rest of the 512-byte sector is padding).
+// PRAM persistence, after MacLC.sv. The Portable keeps its 128 PRAM bytes
+// in the Power Manager's RAM, and sector 0 of a .NVR image on slot 6 holds
+// them as the PMU stores them: bytes 0-127 the PRAM, byte 128 its checksum
+// (rtl/pmu/pmu_glue.sv). The rest of the 512-byte sector is padding.
 //   load: when the image mounts. The Mac is held in reset until the load
 //         ends, so it boots on the loaded PRAM; an image auto-mounted at
-//         core start after the Mac is already up restarts it once.
+//         core start after the Mac is already up restarts it once. The
+//         PMU keeps running (resetting it would power the Mac off); its
+//         firmware checks the loaded checksum at its next reset.
 //   OSD mount while the Mac runs: waits for the next reset, with Changes
 //         pending shown meanwhile. The running Mac's PRAM is not saved
 //         into the newly mounted file.
-//   save: about 2 s after the Mac's last PRAM write, and when the OSD
-//         opens.
-//   clear (OSD): zero PRAM and the image, then restart the Mac, which
-//         finds no $A8 validity byte (nor 'NuMc' in XPRAM) and writes
-//         its defaults. The Mac stays in reset until the zeros are saved.
-// Stage incoming words until the sector completes, then copy the 256 PRAM
-// bytes to the RTC. Saves read directly from the RTC's second RAM port.
+//   save: about 2 s after the PMU firmware's last PRAM write, and when
+//         the OSD opens.
+//   clear (OSD): zero PRAM and the image with the PMU held in reset, as
+//         pulling the battery would. The PMU then finds all-zero PRAM,
+//         stores its own defaults (saved 2 s later) and waits in its
+//         power-off loop for a key press, or for the Automatic power-on.
+//         The Mac then finds no $A8 validity byte (nor 'NuMc' in XPRAM)
+//         and writes its defaults.
+// Stage incoming words until the sector completes, then copy the image
+// bytes to the PMU's RAM. Saves read the PMU's RAM through its second port.
 
 localparam VD_PRAM = 6;
 
@@ -1137,12 +1147,12 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.serialCTS(serialCTS),
 	.serialRTS(serialRTS),
 
-	// rtc unix ticks
-	.timestamp(TIMESTAMP),
+	// PRAM image, in the PMU's RAM
 	.pram_host_we(pram_ld_we),
 	.pram_host_addr(pram_host_addr),
 	.pram_host_din(pram_ld_data),
 	.pram_host_dout(pram_host_dout),
+	.pram_host_reading(pram_st == P_SV_WR || pram_st == P_SV_DAT),
 	.pram_guest_wr(pram_guest_wr),
 
 	// video
@@ -1301,7 +1311,8 @@ wire [20:0] rom_read_addr = {1'b0, romSlot,        memoryAddr[18:1]};
 wire pmu_rom_load = dio_download && dio_index == 8'h80;
 assign pmu_rom_wr = ioctl_write && pmu_rom_load && ioctl_addr[24:13] == 12'd0;
 always @(posedge clk_sys)
-	pmu_reset <= ~pll_locked || status[0] || buttons[1] || RESET || pmu_rom_load;
+	pmu_reset <= ~pll_locked || status[0] || buttons[1] || RESET || pmu_rom_load ||
+	             pram_clr_pending || pram_clearing;
 
 // ROM slots are 512KB apart in the ROM region (rtl/sdram_map.vh)
 reg [20:0] dio_a;

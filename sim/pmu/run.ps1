@@ -1,13 +1,16 @@
 # run.ps1 -- simulate the PMU firmware on m50753.sv with ModelSim ASE.
 #
-#   .\sim\pmu\run.ps1 [-Ms 1200] [-KeyMs 500] [-CheckClock]
+#   .\sim\pmu\run.ps1 [-Ms 1200] [-KeyMs 500] [-CheckClock] [-CheckPram]
+#
+# -CheckPram wants no key press and about 200 ms: -KeyMs -1 -Ms 200.
 #
 # Builds in a work folder under $env:TEMP, converts rom/PMU*.bin to hex and
 # writes pmu_trace.txt there (instruction trace and port changes).
 param(
 	[int]$Ms = 1200,
 	[int]$KeyMs = 500,
-	[switch]$CheckClock
+	[switch]$CheckClock,
+	[switch]$CheckPram
 )
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path "$PSScriptRoot\..\.."
@@ -25,6 +28,7 @@ try {
 	if ($LASTEXITCODE -ne 0) { throw 'PMU simulation compile failed' }
 	$simArgs = @('+rom=pmu.hex', "+ms=$Ms", "+key=$KeyMs")
 	if ($CheckClock) { $simArgs += '+check_clock' }
+	if ($CheckPram) { $simArgs += '+check_pram' }
 	& "$msim\vsim.exe" -c -onfinish stop `
 		-do 'run -all; quit -code [expr {[examine -radix binary /tb_pmu/test_passed] ne "1"}]' tb_pmu @simArgs
 	if ($LASTEXITCODE -ne 0) { throw 'PMU simulation failed' }

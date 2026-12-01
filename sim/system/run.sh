@@ -67,7 +67,7 @@ verilator --binary --timing -j 0 -O3 --x-assign fast --x-initial fast \
 	"$R/addrDecoder.v" "$R/addrController_top.v" "$R/cpu_wait.v" \
 	"$R/pmu/m740.sv" "$R/pmu/m50753.sv" "$R/pmu/pmu_glue.sv" \
 	"$R/dataController_top.sv" "$R/portableVideo.v" "$R/portableASC.sv" \
-	"$R/rtc.v" "$TOP"
+	"$TOP"
 
 ./obj/Vtb +ms="$MS" +status="$STATUS" "$@"
 echo "logs in $WORK: io.log pc.log screen.pbm"
