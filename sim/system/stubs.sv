@@ -68,13 +68,6 @@ module hps_io #(
 	output     [24:0] ps2_mouse
 );
 	assign buttons      = 0;
-	assign sd_ack       = 0;
-	assign sd_buff_addr = 0;
-	assign sd_buff_dout = 0;
-	assign sd_buff_wr   = 0;
-	assign img_mounted  = 0;
-	assign img_size     = 0;
-	assign img_readonly = 0;
 	assign ps2_key      = 0;
 	assign ps2_mouse    = 0;
 
@@ -144,6 +137,101 @@ module hps_io #(
 		        	else st <= S_DONE;
 		        end
 		default: ;
+		endcase
+	end
+
+	// ---- one disk image on one slot: +img=<file> mounts it on slot
+	// +img_slot=<n> (default 2, Floppy 1) +mount_ms=<n> after the downloads
+	// (default 0); +img_ro makes it read-only.  Reads and writes go to the
+	// copy held here, 512-byte blocks as WIDE hps_io moves them: word k of a
+	// block is bytes 2k (low) and 2k+1 (high), sd_ack high for the transfer.
+	reg   [7:0] img [0:2097151];
+	longint     img_len = 0;
+	integer     img_slot = 2, mount_ms = 0;
+	reg         img_ro = 0;
+	initial begin
+		string fname;
+		integer fd;
+		if ($value$plusargs("img=%s", fname)) begin
+			fd = $fopen(fname, "rb");
+			if (fd == 0) $display("hps_io: cannot open %s", fname);
+			else begin
+				img_len = $fread(img, fd);
+				$fclose(fd);
+				$display("hps_io: %s, %0d bytes", fname, img_len);
+			end
+		end
+		void'($value$plusargs("img_slot=%d", img_slot));
+		void'($value$plusargs("mount_ms=%d", mount_ms));
+		img_ro = $test$plusargs("img_ro");
+	end
+
+	reg [VDNUM-1:0] mnt = 0, ack = 0;
+	reg       [7:0] b_addr = 0;
+	reg      [15:0] b_dout = 0;
+	reg             b_wr = 0, mounted_once = 0;
+	assign img_mounted  = mnt;
+	assign img_size     = img_len;
+	assign img_readonly = img_ro;
+	assign sd_ack       = ack;
+	assign sd_buff_addr = {5'd0, b_addr};
+	assign sd_buff_dout = b_dout;
+	assign sd_buff_wr   = b_wr;
+
+	localparam D_IDLE = 0, D_RD = 1, D_WR = 2, D_END = 3;
+	reg   [1:0] dst = D_IDLE;
+	reg   [8:0] w;
+	reg   [1:0] gap;
+	reg  [31:0] lba;
+	wire [22:0] boff = {lba[13:0], 9'd0} + {w[7:0], 1'b0};
+	integer     nrd = 0, nwr = 0;
+
+	always @(posedge clk_sys) begin
+		mnt  <= 0;
+		b_wr <= 0;
+		if (st == S_DONE && img_len != 0 && !mounted_once &&
+		    $realtime >= mount_ms * 64'd1_000_000_000) begin
+			mounted_once <= 1;
+			mnt[img_slot] <= 1;
+			$display("%10.3f ms  hps_io: image mounted on slot %0d",
+			         $realtime / 1e9, img_slot);
+		end
+		case (dst)
+		D_IDLE: if (sd_rd[img_slot] || sd_wr[img_slot]) begin
+		        	lba <= sd_lba[img_slot];
+		        	ack[img_slot] <= 1;
+		        	w <= 0; gap <= 0;
+		        	dst <= sd_wr[img_slot] ? D_WR : D_RD;
+		        	if (sd_wr[img_slot]) nwr++; else nrd++;
+		        	if (sd_wr[img_slot] || nrd < 4 || nrd % 200 == 0)
+		        		$display("%10.3f ms  hps_io: %s lba %0d (reads %0d, writes %0d)",
+		        		         $realtime / 1e9, sd_wr[img_slot] ? "write" : "read",
+		        		         sd_lba[img_slot], nrd, nwr);
+		        end
+		D_RD:   if (gap) gap <= gap - 1'd1;
+		        else if (w == 9'd256) dst <= D_END;
+		        else begin
+		        	b_addr <= w[7:0];
+		        	b_dout <= {img[boff + 1], img[boff]};
+		        	b_wr <= 1;
+		        	w <= w + 1'd1;
+		        	gap <= 2'd2;
+		        end
+		D_WR:   if (w == 9'd256) dst <= D_END;
+		        else begin
+		        	// the address goes out, the word is taken three clocks on
+		        	if (gap == 0) b_addr <= w[7:0];
+		        	if (gap == 2'd3) begin
+		        		img[boff]     <= sd_buff_din[img_slot][7:0];
+		        		img[boff + 1] <= sd_buff_din[img_slot][15:8];
+		        		w <= w + 1'd1;
+		        		gap <= 0;
+		        	end else gap <= gap + 1'd1;
+		        end
+		D_END:  begin
+		        	ack[img_slot] <= 0;
+		        	if (!sd_rd[img_slot] && !sd_wr[img_slot]) dst <= D_IDLE;
+		        end
 		endcase
 	end
 endmodule
