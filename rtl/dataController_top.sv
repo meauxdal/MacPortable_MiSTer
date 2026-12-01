@@ -106,6 +106,7 @@ module dataController_top(
 	// core's floppy stack); only its read data and the head select cross here
 	input [15:0] fdhdDataOut,
 	output hdsel,           // VIA PB5 (HDSEL): the drives' SEL line
+	output drvsel,          // VIA PB4: 0 internal drive, 1 external
 	output [1:0] diskEject,
 	output [1:0] diskMotor,
 	output [1:0] diskAct,
@@ -213,6 +214,7 @@ module dataController_top(
 	wire [21:0] iwmReadAddrInt, iwmReadAddrExt;
 	wire [21:0] fdhdReadAddrInt = 22'd0, fdhdReadAddrExt = 22'd0;
 	assign hdsel = SEL;
+	assign drvsel = via_pb_oe[4] & via_pb_o[4];
 
 	assign diskEject = seFDHD ? fdhdEject : iwmEject;
 	assign diskMotor = seFDHD ? fdhdMotor : iwmMotor;
@@ -320,7 +322,8 @@ module dataController_top(
 	assign driveSel = 1'b1;
 	assign memoryOverlayOn = romOverlay;
 
-	//port B: 7 SCC write request, 5 HDSEL, 2 reads 1, 1 PMACK/, 0 PMREQ/
+	//port B: 7 SCC write request, 5 HDSEL, 4 drive select (an output; the
+	//VIA reads it back from ORB), 2 reads 1, 1 PMACK/, 0 PMREQ/
 	assign via_pb_i = {sccWReq, 1'b0, SEL, 2'b00, 1'b1, pmack_n, pmreq_n};
 	assign SEL = ~via_pb_oe[5] | via_pb_o[5];
 

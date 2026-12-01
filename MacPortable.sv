@@ -837,7 +837,7 @@ wire        dskLoadRdEn;
 wire  [1:0] flp_motor;
 wire        flp_busy;
 wire [15:0] flpDataOut;
-wire        flp_hdsel;
+wire        flp_hdsel, flp_drvsel;
 
 // OSD Floppy Write Protect: every image mounts read-only
 wire floppy_lock = status[9];
@@ -1164,6 +1164,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.seFDHD(seFDHD),
 	.fdhdDataOut(flpDataOut),
 	.hdsel(flp_hdsel),
+	.drvsel(flp_drvsel),
 	.diskEject(),
 	.dskReadAddrInt(dskReadAddrInt),
 	.dskReadAckInt(dskReadAckInt),
@@ -1243,6 +1244,7 @@ portable_floppy #(.EXT_DRIVE(1)) flp
 	.dataIn(cpuDataOut),
 	.dataOut(flpDataOut),
 	.hdsel(flp_hdsel),
+	.drvsel(flp_drvsel),
 
 	.img_mounted(img_mounted[3:2]),
 	.img_size(img_size),

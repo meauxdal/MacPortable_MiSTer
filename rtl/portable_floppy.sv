@@ -24,6 +24,13 @@
 //
 //   - SEL is VIA PB5 (HDSEL) here, as VIA1 PA5 is on the SE/30.
 //
+//   - The drive select.  The Portable ROM's .Sony enables both drives with
+//     the SWIM's /ENBL1 and picks one with VIA PB4: clear for the internal
+//     drive (drive 1), set for the external one (drive 2); /ENBL2 is
+//     only for drive numbers above 3 and reaches no drive here.  With PB4
+//     ignored the internal drive answered as drive 2 too, and the Finder
+//     mounted its disk twice (MAME's macprtb has the same fault).
+//
 // Not carried over: MOOF images (the SE/30 loader takes raw and DC42 400K,
 // 800K, 720K and 1.44M images only).
 
@@ -45,6 +52,7 @@ module portable_floppy #(
 	input  [15:0] dataIn,
 	output [15:0] dataOut,
 	input         hdsel,          // VIA PB5: the drives' SEL
+	input         drvsel,         // VIA PB4: 0 internal drive, 1 external
 
 	// hps_io block devices: [0] internal drive, [1] external
 	input   [1:0] img_mounted,
@@ -148,7 +156,7 @@ module portable_floppy #(
 
 	se30_fdhd fdhd_int (
 		.clk(clk), .c16_en(c16_en), .reset_n(reset_n),
-		.enbl_n(enbl1_n), .ph(swim_ph_pin), .sel(hdsel),
+		.enbl_n(enbl1_n | drvsel), .ph(swim_ph_pin), .sel(hdsel),
 		.sense(fdhd_sense), .disk_in(disk_in), .eject(disk_eject),
 		.cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid), .trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
 		.hd(img_hd), .wprot(flp_readonly), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
@@ -215,7 +223,7 @@ module portable_floppy #(
 
 		se30_fdhd fdhd_ext (
 			.clk(clk), .c16_en(c16_en), .reset_n(reset_n),
-			.enbl_n(enbl2_n), .ph(swim_ph_pin), .sel(hdsel),
+			.enbl_n(enbl1_n | ~drvsel), .ph(swim_ph_pin), .sel(hdsel),
 			.sense(fdhd2_sense), .disk_in(disk2_in), .eject(disk2_eject),
 			.cyl(disk2_cyl), .trk_cyl(trk2_cyl), .trk_valid(trk2_valid), .trk_addr(trk2_addr), .trk_side(trk2_side), .trk_bit(trk2_bit),
 			.hd(img2_hd), .wprot(flp2_readonly), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
