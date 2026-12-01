@@ -512,9 +512,11 @@ module dataController_top(
 		.cen(clk8_en_n),
 		.reset_hw(~_cpuReset),
 		.cs(selectSCC && (_cpuLDS == 1'b0 || _cpuUDS == 1'b0)),
-//		.cs(selectSCC && (_cpuLDS == 1'b0 || _cpuUDS == 1'b0) && cpuBusControl),
-//		.we(!_cpuRW),
-		.we(!_cpuLDS),
+		// The Plus writes the SCC at odd addresses (LDS) and reads it at even
+		// ones; the Portable reads and writes it on UDS alike ($FD0000 reads,
+		// $FD8000 writes, as MAME's macprtb logs them), so R/W tells them
+		// apart.
+		.we(!_cpuRW),
 		.rs(cpuAddrRegLo), 
 		.wdata(cpuDataIn[15:8]),
 		.rdata(sccDataOut),

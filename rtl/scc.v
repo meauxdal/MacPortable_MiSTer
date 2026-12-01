@@ -151,13 +151,20 @@ module scc
 	reg wr_data_b;
 	
 	reg rx_wr_a_latch;
+	reg rx_wr_b_latch;
+	wire       tx_busy_b, rx_wr_b, txd_b;   // channel B's loopback pair, below
+	wire [7:0] rx_data_b;
+	reg [7:0] tx_data_b;
 	reg rx_first_a=1;
 	always@(posedge clk /*or posedge reset*/) begin
-	
+
 		if (rx_wr_a) begin
 			rx_wr_a_latch<=1;
 		end
-	
+		if (rx_wr_b) begin
+			rx_wr_b_latch<=1;
+		end
+
 	
 		wr_data_a<=0;
 		wr_data_b<=0;
@@ -166,7 +173,9 @@ module scc
 			//data_a <= 0;
 			tx_data_a<=0;
 			data_b <= 0;
+			tx_data_b <= 0;
 			rx_wr_a_latch<=0;
+			rx_wr_b_latch<=0;
 			wr_data_a<=0;
 			rx_first_a<=1;
 		end else if (cen && cs) begin
@@ -195,6 +204,7 @@ module scc
 					else
 						begin
 						data_b <= wdata;
+						tx_data_b <= wdata;
 						wr_data_b<=1;
 						end
 					end
@@ -205,7 +215,7 @@ module scc
 						rx_first_a<=0;
 					end
 					else begin
-					
+						rx_wr_b_latch<=0;
 					end
 				end
 			end
@@ -451,9 +461,29 @@ module scc
 		end
 	end
 	
-	/* Read data mux */	
+	/* Baud rate generators.  WR14 D0 enables one, D1 picks PCLK as its
+	 * source (the RTxC pin, the other choice, is not clocked here).  It
+	 * counts down from the WR13:WR12 time constant at PCLK (cep) and
+	 * passes zero every TC+2 clocks; at zero RR0 D1 shows Zero Count and,
+	 * with WR15 D1, it is an External/Status interrupt source.  The
+	 * Portable ROM times the SCC against the CPU this way: TC $FFFF and a
+	 * wait for the interrupt, 8.4 ms at 7.8336 MHz.
+	 */
+	reg [16:0] brg_a, brg_b;
+	wire       brg_on_a = wr14_a[0] & wr14_a[1];
+	wire       brg_on_b = wr14_b[0] & wr14_b[1];
+	wire       zc_a = brg_on_a & (brg_a == 17'd0);
+	wire       zc_b = brg_on_b & (brg_b == 17'd0);
+	always@(posedge clk) if (cep) begin
+		if (!brg_on_a || zc_a) brg_a <= {1'b0, wr13_a, wr12_a} + 17'd1;
+		else brg_a <= brg_a - 17'd1;
+		if (!brg_on_b || zc_b) brg_b <= {1'b0, wr13_b, wr12_b} + 17'd1;
+		else brg_b <= brg_b - 17'd1;
+	end
+
+	/* Read data mux */
 	assign rdata = rs[1] && rs[0]       ? data_a :
-		       rs[1]                ? data_b :
+		       rs[1]                ? rx_data_b :
 		       rindex ==  0 && rs[0] ? rr0_a :
 		       rindex ==  0          ? rr0_b :
 		       rindex ==  1 && rs[0] ? rr1_a :
@@ -496,7 +526,7 @@ module scc
 			 wr15_a[3] ? dcd_latch_a : dcd_a, /* DCD */
 			 //1'b1, /*TX EMPTY */
 			 ~tx_busy_a, /* Tx Empty */
-			 1'b0, /* Zero Count */
+			 zc_a, /* Zero Count */
 			 rx_wr_a_latch  /* Rx Available */
 			 };
 	assign rr0_b = { 1'b0, /* Break */
@@ -504,9 +534,9 @@ module scc
 			 1'b0, /* CTS */
 			 1'b0, /* Sync/Hunt */
 			 wr15_b[3] ? dcd_latch_b : dcd_b, /* DCD */
-			 1'b1, /* Tx Empty */
-			 1'b0, /* Zero Count */
-			 1'b0  /* Rx Available */
+			 ~tx_busy_b, /* Tx Empty */
+			 zc_b, /* Zero Count */
+			 rx_wr_b_latch  /* Rx Available */
 			 };
 
 	/* RR1 */
@@ -527,7 +557,7 @@ module scc
 			 1'b0, /* Residue code 0 */
 			 1'b1, /* Residue code 1 */
 			 1'b1, /* Residue code 2 */
-			 1'b1  /* All sent */
+			 ~tx_busy_b  /* All sent */
 			 };
 	
 	/* RR2 (Chan B only, A is just WR2) */
@@ -729,8 +759,8 @@ end
 	/* Latches close when an enabled IP bit is set and latches
 	 * are currently open
 	 */
-	assign do_latch_a = latch_open_a & (dcd_ip_a | cts_ip_a  /* | cts... */);
-	assign do_latch_b = latch_open_b & (dcd_ip_b /* | cts... */);
+	assign do_latch_a = latch_open_a & (dcd_ip_a | cts_ip_a | (zc_a & wr15_a[1]));
+	assign do_latch_b = latch_open_b & (dcd_ip_b | (zc_b & wr15_b[1]));
 
 	/* "Master" interrupt, set when latch close & WR1[0] is set */
 	always@(posedge clk or posedge reset) begin
@@ -912,6 +942,7 @@ reg [23:0] baud_divid_speed_a = 24'd272;   // 31.3344 MHz / 115,200, exact
 //reg [23:0] baud_divid_speed_a = 24'd564;
 wire tx_busy_a;
 wire rx_wr_a;
+wire txd_a;
 wire [30:0] uart_setup_rx_a = { 1'b0, bit_per_char_a, 1'b0, parity_ena_a, 1'b0, parity_even_a, baud_divid_speed_a  } ;
 wire [30:0] uart_setup_tx_a = { 1'b0, bit_per_char_a, 1'b0, parity_ena_a, 1'b0, parity_even_a, baud_divid_speed_a  } ;
 //wire [30:0] uart_setup_rx_a = { 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, baud_divid_speed_a  } ;
@@ -920,7 +951,7 @@ rxuart rxuart_a (
 	.i_clk(clk), 
 	.i_reset(reset_a|reset_hw), 
 	.i_setup(uart_setup_rx_a), 
-	.i_uart_rx(rxd), 
+	.i_uart_rx(wr14_a[4] ? txd_a : rxd),   // WR14 D4: local loopback
 	.o_wr(rx_wr_a), // TODO -- check on this flag
 	.o_data(data_a),   // TODO we need to save this off only if wreq is set, and mux it into data_a in the right spot
 	.o_break(break_a),
@@ -938,8 +969,36 @@ txuart txuart_a
 	.i_data(tx_data_a),
 	//.i_cts_n(~cts), 
 	.i_cts_n(1'b0), 
-	.o_uart_tx(txd), 
-	.o_busy(tx_busy_a)); // TODO -- do we need this busy line?? probably 
+	.o_uart_tx(txd_a),
+	.o_busy(tx_busy_a)); // TODO -- do we need this busy line?? probably
+
+	assign txd = txd_a;
+
+	// Channel B (the Portable's printer port) has no pins here: its pair
+	// only serves local loopback (WR14 D4), which the ROM's SCC test uses.
+	rxuart rxuart_b (
+		.i_clk(clk),
+		.i_reset(reset_b|reset_hw),
+		.i_setup(uart_setup_rx_a),
+		.i_uart_rx(wr14_b[4] ? txd_b : 1'b1),
+		.o_wr(rx_wr_b),
+		.o_data(rx_data_b),
+		.o_break(),
+		.o_parity_err(),
+		.o_frame_err(),
+		.o_ck_uart()
+		);
+	txuart txuart_b
+		(
+		.i_clk(clk),
+		.i_reset(reset_b|reset_hw),
+		.i_setup(uart_setup_tx_a),
+		.i_break(1'b0),
+		.i_wr(wr_data_b),
+		.i_data(tx_data_b),
+		.i_cts_n(1'b0),
+		.o_uart_tx(txd_b),
+		.o_busy(tx_busy_b));
 
 	wire cts_a = ~tx_busy_a;
 	
