@@ -137,6 +137,11 @@ localparam CONF_STR = {
 	"P2-;",
 	// bit 17, not the freed bit 6: a saved "Floppy Write On" left bit 6 set
 	"P2OH,Swap Alt/Win keys,No,Yes;",
+	"P2-;",
+	// the programmer's switches on the Portable's left side (bits 28-29,
+	// never used before)
+	"P2RS,Reset switch;",
+	"P2RT,Interrupt switch;",
 	"-;",
 
 	"h2-,Changes pending;",
@@ -801,6 +806,25 @@ wire [2:0] _cpuIPL;
 wire [2:0] cpuFC;
 wire [7:0] cpuAddrHi;
 wire [23:0] cpuAddr;
+
+// The programmer's switches. The OSD's momentary bit holds the reset switch
+// down for 100 ms; the PMU (INT2) holds the 68000 in reset until it is let
+// go, then restarts it without a key press, PRAM and clock intact. The
+// interrupt switch requests level 4 until the 68000 acknowledges it.
+reg        reset_switch = 0;
+reg        interrupt_switch = 0;
+reg [21:0] reset_switch_count = 0;
+reg        old_reset_sw = 0, old_interrupt_sw = 0;
+wire       iack4 = cpuFC == 3'b111 && !_cpuAS && cpuAddr[3:1] == 3'd4;
+always @(posedge clk_sys) begin
+	old_reset_sw     <= status[28];
+	old_interrupt_sw <= status[29];
+	if (status[28] && !old_reset_sw) reset_switch_count <= 22'd3_133_440;
+	else if (reset_switch_count) reset_switch_count <= reset_switch_count - 1'd1;
+	reset_switch <= reset_switch_count != 0;
+	if (status[29] && !old_interrupt_sw) interrupt_switch <= 1'b1;
+	else if (iack4 || !_cpuReset) interrupt_switch <= 1'b0;
+end
 wire [15:0] cpuDataOut;
 
 // RAM/ROM
@@ -1107,6 +1131,8 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.pmuRomWr(pmu_rom_wr),
 	.pmuRomAddr(ioctl_addr[12:0]),
 	.pmuRomData(ioctl_data),
+	.resetSwitch(reset_switch),
+	.interruptSwitch(interrupt_switch),
 	.dispBlank(pmu_disp_blank),
 	._cpuReset(_cpuReset),
 	._cpuIPL(_cpuIPL),

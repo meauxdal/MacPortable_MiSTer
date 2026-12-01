@@ -19,6 +19,8 @@ module dataController_top(
 	input pmuRomWr,
 	input [12:0] pmuRomAddr,
 	input [15:0] pmuRomData,
+	input resetSwitch,	// the programmer's reset switch is down (to the PMU)
+	input interruptSwitch,	// the programmer's interrupt switch: level 4
 	output dispBlank,
 
 	// 68000 CPU control:
@@ -229,15 +231,22 @@ module dataController_top(
 	
 	wire ascIrq;
 	wire [15:0] ascDataOut;
+	wire signed [15:0] ascL, ascR;
+	wire pmuSoundOff;	// SYS_PWR/ or SOUND PWR/ off: no sound
+	assign asc_l = pmuSoundOff ? 16'sd0 : ascL;
+	assign asc_r = pmuSoundOff ? 16'sd0 : ascR;
 	portableASC asc (
 		.clk(clk32), .reset(!_cpuReset), .selectASC(selectASC),
 		.cpuAddr(ascAddr), .cpuDataIn(cpuDataIn), .cpuDataOut(ascDataOut),
 		.cpuRW(_cpuRW), .uds_n(_cpuUDS), .lds_n(_cpuLDS),
-		.irq(ascIrq), .sample_l(asc_l), .sample_r(asc_r)
+		.irq(ascIrq), .sample_l(ascL), .sample_r(ascR)
 	);
 
-	// SCC and ASC share level 2, above VIA at level 1.
+	// SCC and ASC share level 2, above VIA at level 1. The Misc GLU puts the
+	// programmer's interrupt switch at level 4 (Guide to the Macintosh
+	// Family Hardware, 2nd ed., p. 95).
 	assign _cpuIPL =
+		interruptSwitch ? 3'b011 :
 		(!_sccIrq || ascIrq) ? 3'b101 :
 		!_viaIrq?3'b110:
 		3'b111;
@@ -377,10 +386,12 @@ module dataController_top(
 		.onesec     ( onesec ),
 		.tick60     ( !_vblank ),
 		.anykey     ( anykey | autoKey ),
+		.reset_sw   ( resetSwitch ),
 		.adb_host_n ( adbHost_n ),
 		.adb_dev_n  ( adbDev_n ),
 		.cpu_run    ( pmuCpuRun ),
 		.disp_blank ( dispBlank ),
+		.sound_off  ( pmuSoundOff ),
 		.power      (  ),
 		.pram_we      ( pram_host_we ),
 		.pram_addr    ( pram_host_addr ),

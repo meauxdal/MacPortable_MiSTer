@@ -24,13 +24,24 @@ The Portable's Power Manager is a Mitsubishi M50753: a 740-series CPU (a 6502 wi
 - ADB: the PMU bit-bangs the bus on P4 (bit 0 out through an inverter, so 1 pulls the bus low and the idle level is 0; bit 1 reads the wired-AND). rtl/adb_bus.sv is the device side at the bit level: a keyboard at address 2 (handler 2, Extended, from PS/2 key events with the SE core's key map in rtl/adb_keymap.vh) and a mouse at address 3 (handler 1, 100 cpi, from PS/2 mouse packets, scaled by OSD Mouse Speed) standing in for the trackball. It decodes attention, command, stop and listen data from the host's low times, signals SRQ by holding the stop bit low to 300 us, answers Talk 200 us after the line rises, handles Listen R3 address and handler changes ($00, $FE, supported handlers), Listen R2 keyboard LEDs, Flush, SendReset and the 3 ms bus reset. Talk R0 sends one key per reply. sim/adb/run.ps1 checks it against a spec-timed host.
 - Interrupts: SCC at level 2 over the VIA at level 1, as MAME has it.
 - DISP BLANK/ forces the visible pixels to black while the native video raster and vertical blank continue to run.
-- The power rails, reset/interrupt switch (INT2) and battery A/D remain to be wired. The battery A/D reads `$FF`.
+- Battery: the charger is always connected (P1 bit 3, CHRG ON/, low) and the A/D reads `$FF` on every channel, a full battery. See "Battery" below.
+- Programmer's switches (OSD Advanced, "Reset switch" and "Interrupt switch", status bits 28-29). The reset switch drives INT2 and reads back as P3 bit 0 (RESET/, low while down); the OSD holds it down for 100 ms. The INT2 handler (`$F325`) drops P3 bit 1, so the 68000 is held in reset until the switch reads up again on an INT1 tick, then restarts the firmware at `$E85C`, which powers the Mac back on without a key press; PRAM and the clock survive. The interrupt switch goes to the Misc GLU, not the PMU: it requests a level-4 interrupt (Guide to the Macintosh Family Hardware, 2nd ed., p. 95) until the 68000 acknowledges level 4. `sim/pmu/run.ps1 -CheckPower -KeyMs 500 -Ms 1500` checks the battery status, the rails and the reset switch with the real firmware.
+- Power rails (P0): SYS_PWR/ high blanks the display, and SYS_PWR/ or SOUND PWR/ high mutes the Mac's sound (not the CD drive's). HD PWR/, MODEM PWR/, SERIAL PWR/, -5 EN and IWM_CNTRL change nothing: the SCSI disk, SCC and floppy are always powered.
 
 The MAME `.lst` files are BSD-3-Clause (Olivier Galibert) and not kept in this repo; fetch them from `mamedev/mame` `src/devices/cpu/m6502/` to regenerate the cycle table or disassemble.
 
+## Battery
+
+The firmware reads two A/D channels on each 60 Hz tick (`$EB39`/`$EB6A`). Channel 1 is the battery voltage, kept as a running average in RAM `$1E`; channel 0 goes to `$1F` and is compared with PRAM `$73` (default `$C8`, capped at `$DC`), but the result is unused. The status byte `$1D` is bit 0 charger connected, 1 fast charge, 2 charge timer overflow, 3 battery dead, 4 battery low, 6 below the warning midpoint. Commands `$68` and `$69` (read now) return `$1D-$1F`.
+
+- On the charger (P1 bit 3 low, `$EAE9`): the firmware sets HICHG (P1 bit 5) and runs a fast-charge state machine in `$21`, which ends once `$1E` reaches `$D0`. With `$FF` it finishes within a few ticks.
+- On the battery (P1 bit 3 high, `$EA83`): `$1E` below PRAM `$71` (default `$4E`) sets "low", below the midpoint of `$71` and `$72` sets bit 6, and below `$72` (default `$3E`) sets "dead" and powers the Mac off (`$F0B3`).
+
+MAME drives P1 bit 3 high with an A/D of `$FF`, so it runs on a full battery that never drains (its "on charger" comment is wrong). The core reports the charger instead, so the Mac shows it plugged in. The PowerBook 100 reads its backlight slider on the A/D as well (PB100 Developer Note); that belongs with the PowerBook 100 work.
+
 ## Firmware behaviour seen in simulation
 
-With MAME's idle port values (IN port `$20`, on charger, ADB high):
+With MAME's idle port values (IN port `$20`, P1 bit 3 high so on battery, ADB high):
 
 1. Reset at `$E800` jumps over Apple's copyright string to the start-up code, sets the stack to `$BF`, clears T, and checksums its RAM (the PRAM/RTC copy).
 2. It sets up its ports, then paces start-up by polling the 60.15 Hz INT1 request (`BIT $FE` / `BPL`) with interrupts masked.
@@ -46,7 +57,7 @@ With MAME's idle port values (IN port `$20`, on charger, ADB high):
 | P0 | 0 IWM_CNTRL, 2 HD PWR/, 3 MODEM PWR/, 4 SERIAL PWR/, 5 SOUND PWR/, 6 -5 EN, 7 SYS_PWR/ |
 | P1 | 1 any key down (in), 2 STOP CLK, 3 CHRG ON/ (in), 4 KBD RST/, 5 HICHG, 6 RING DETECT |
 | P2 | 8-bit data bus to VIA port A |
-| P3 | 1 68000 reset (0 = held in reset with the ROM overlay on), 4 one-second clock to VIA CA2, 5 PMINT/ to VIA CB1, 6 PMACK/ to VIA PB1, 7 PMREQ/ from VIA PB0 (in) |
+| P3 | 0 RESET/ (in, the reset switch), 1 68000 reset (0 = held in reset with the ROM overlay on), 4 one-second clock to VIA CA2, 5 PMINT/ to VIA CB1, 6 PMACK/ to VIA PB1, 7 PMREQ/ from VIA PB0 (in) |
 | P4 | 0 ADB out (inverted: 1 pulls the bus low), 1 ADB in, 2 DISP BLANK/ |
 | INT1 | 60.15 Hz tick |
-| INT2 | reset/interrupt switch |
+| INT2 | the programmer's reset switch |

@@ -12,9 +12,13 @@
 // loading its firmware reset it. Its RAM (the PRAM and clock) is not
 // cleared by reset, as on the real part.
 //
-// ADB devices sit on P4 (rtl/adb_bus.sv, open collector). Not wired yet:
-// the 60 Hz key scan, the battery A/D (reads $FF, as MAME), the
-// reset/interrupt switch (INT2), and the power rails on P0.
+// ADB devices sit on P4 (rtl/adb_bus.sv, open collector).
+//
+// Power: the charger is always connected (P1 bit 3, CHRG ON/, low) and the
+// A/D reads $FF on every channel, a full battery (see docs/pmu.md,
+// "Battery"). The reset switch drives INT2 and reads back on P3 bit 0. Of
+// the rails on P0, SYS_PWR/ blanks the display and SYS_PWR/ or SOUND PWR/
+// mutes the sound; the others (HD, modem, serial, -5 V) change nothing here.
 //
 
 module pmu_glue
@@ -42,6 +46,7 @@ module pmu_glue
 
 	input  wire        tick60,       // 60.15 Hz, rising edge = INT1
 	input  wire        anykey,       // a key is down: wakes the PMU
+	input  wire        reset_sw,     // 1 = the programmer's reset switch is down
 
 	// ADB, open collector: the PMU's pin out, the devices' pull-down in
 	output wire        adb_host_n,   // P4 bit 0, 0 = PMU pulls low
@@ -49,7 +54,8 @@ module pmu_glue
 
 	output wire        cpu_run,      // 0 = hold the 68000 in reset
 	output wire        disp_blank,   // 1 = backlight / display off
-	output wire [7:0]  power,        // P0 pins, for later (SYS_PWR/ = 7)
+	output wire        sound_off,    // 1 = sound amplifier unpowered
+	output wire [7:0]  power,        // P0 pins (SYS_PWR/ = 7)
 
 	// PRAM image (.NVR) port; see "PRAM" below. pram_dout is the byte at
 	// pram_addr one clock after the address is presented.
@@ -203,19 +209,26 @@ module pmu_glue
 		.cpu_ram_addr ( cpu_ram_addr ),
 
 		.p0_in      ( 8'hFF ),
-		.p1_in      ( {4'b0000, 1'b1, 1'b0, anykey, 1'b0} ),  // 3: on charger
+		// P1 bit 3 is CHRG ON/: low = charger connected. MAME drives it high,
+		// which the firmware takes as running on the battery ($EA83).
+		.p1_in      ( {4'b0000, 1'b0, 1'b0, anykey, 1'b0} ),
 		.p2_in      ( p2_bus ),
-		.p3_in      ( {pmreq_n, 7'h7F} ),
+		// P3 bit 0 is RESET/, the reset switch's level: the INT2 handler
+		// ($F325) holds the 68000 in reset until it reads high again
+		.p3_in      ( {pmreq_n, 6'h3F, ~reset_sw} ),
 		.p4_in      ( {2'b11, adb_line, 1'b1} ),
 		.p0_out     ( p0_out ), .p1_out ( p1_out ), .p2_out ( p2_out ),
 		.p3_out     ( p3_out ), .p4_out ( p4_out ),
 		.p0_dir     ( p0_dir ), .p1_dir ( p1_dir ), .p2_dir ( p2_dir ),
 		.p3_dir     ( p3_dir ), .p4_dir ( p4_dir ),
 		.in_port    ( 8'h20 ),    // bit 5 high: no target disk mode
+		// the firmware reads channel 1 (battery voltage, to $1E: low-battery
+		// warning below PRAM $71, shutdown below $72, charge done at $D0+)
+		// and channel 0 (to $1F, compared with $73 but the result unused)
 		.ad_channel (  ),
 		.ad_value   ( 8'hFF ),
 		.int1       ( tick60 ),
-		.int2       ( 1'b0 ),
+		.int2       ( reset_sw ),
 		.cycle_ce   (  )
 	);
 
@@ -228,7 +241,8 @@ module pmu_glue
 	assign cpu_run    = p3_dir[1] & p3_out[1];
 
 	assign adb_host_n = ~adb_pull;
-	assign disp_blank = ~p4_pin[2];
+	assign disp_blank = ~p4_pin[2] | power[7];
+	assign sound_off  = power[5] | power[7];
 	assign power      = p0_out | ~p0_dir;
 
 endmodule

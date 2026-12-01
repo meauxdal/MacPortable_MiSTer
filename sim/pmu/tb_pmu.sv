@@ -4,8 +4,8 @@
 // pass it as +rom=<hex file> (one byte per line, $E800 first), made by
 // sim/pmu/rom2hex.py from rom/PMU*.bin.
 //
-// Port inputs idle as MAME's macprtb driver has them: IN port $20 (normal
-// boot), P1 $08 (on charger), P2 floating high, P3 bit 7 = PMREQ/ high,
+// Port inputs idle as pmu_glue.sv drives them: IN port $20 (normal boot),
+// P1 $00 (charger connected), P2 floating high, P3 bit 7 = PMREQ/ high,
 // P4 ADB line high with external pull-ups. INT1 is the 60.15 Hz tick.
 // P1 bit 1 is "any key down"; +key=<ms> presses one, which wakes the PMU
 // from its power-off loop.
@@ -21,11 +21,12 @@ module tb_pmu;
 	reg [7:0] p2_in = 8'hFF;
 	reg       pmreq_n = 1'b1;
 	reg       anykey = 1'b0;    // P1 bit 1: a key is down (+key=<ms>)
+	reg       reset_sw = 1'b0;  // the programmer's reset switch
 	reg [32:0] timestamp = 33'd0;
 	integer   key_ms;
 
 	wire [7:0] power;
-	wire       cpu_run;
+	wire       cpu_run, disp_blank, sound_off;
 
 	// .NVR image port, driven by +check_pram below
 	reg        pram_we = 1'b0;
@@ -48,10 +49,12 @@ module tb_pmu;
 		.pmack_n    ( ), .pmint_n ( ), .onesec ( ),
 		.tick60     ( int1 ),
 		.anykey     ( anykey ),
+		.reset_sw   ( reset_sw ),
 		.adb_host_n ( ),
 		.adb_dev_n  ( 1'b1 ),
 		.cpu_run    ( cpu_run ),
-		.disp_blank ( ),
+		.disp_blank ( disp_blank ),
+		.sound_off  ( sound_off ),
 		.power      ( power ),
 		.pram_we      ( pram_we ),
 		.pram_addr    ( pram_addr ),
@@ -162,6 +165,35 @@ module tb_pmu;
 		$display("PASS: PMU clock seeded once in big-endian order before 68000 release");
 	end
 
+	// +check_power (with a key press): after power-on the firmware reports
+	// the charger connected and a full battery, the rails are on, and
+	// the reset switch holds the 68000 in reset while down and releases it
+	// afterwards without another key press.
+	reg power_checked = 0;
+	initial if ($test$plusargs("check_power")) begin
+		wait (cpu_run);
+		if (power[7] || sound_off || disp_blank)
+			$fatal(1, "running with P0=%02x sound_off=%b disp_blank=%b",
+			       power, sound_off, disp_blank);
+		#200_000_000;
+		// battery status ($1D): bit 0 charger connected, 3 dead, 4 low; the
+		// full battery ends the fast charge (HICHG) within a few ticks
+		if (glue.pmu.ram['h1D][0] !== 1'b1 || glue.pmu.ram['h1D][4:3] !== 2'b00 ||
+		    glue.pmu.ram['h1E] !== 8'hFF || glue.p1_out[5])
+			$fatal(1, "battery status %02x, level %02x, HICHG %b",
+			       glue.pmu.ram['h1D], glue.pmu.ram['h1E], glue.p1_out[5]);
+		reset_sw = 1;
+		#20_000_000;
+		if (cpu_run) $fatal(1, "reset switch down, 68000 still running");
+		#80_000_000;
+		reset_sw = 0;
+		#300_000_000;
+		if (!cpu_run) $fatal(1, "68000 not restarted after the reset switch");
+		if (power[7]) $fatal(1, "SYS_PWR/ high after the reset switch");
+		power_checked = 1;
+		$display("PASS: charger path, rails on, reset switch restarts the 68000");
+	end
+
 	string romfile;
 	integer trace, ms;
 	initial begin
@@ -230,6 +262,8 @@ module tb_pmu;
 		$fclose(trace);
 		if ($test$plusargs("check_clock") && !clock_checked)
 			$fatal(1, "PMU did not complete power-on in %0d ms", ms);
+		if ($test$plusargs("check_power") && !power_checked)
+			$fatal(1, "power check did not finish in %0d ms", ms);
 		if ($test$plusargs("check_pram") && !pram_checked)
 			$fatal(1, "PRAM check did not finish in %0d ms", ms);
 		test_passed = 1;
