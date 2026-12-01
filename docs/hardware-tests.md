@@ -11,7 +11,10 @@ The user runs the same two tests every time unless noted:
 
 - Floppy: reaches the Finder. The phantom second "System Tools" icon is gone; only one System Tools icon shows.
 - SCSI: now boots to the Finder (on A09 and earlier it hung early in the loading bar). The desktop shows "Macintosh HD" only.
-- Both: the Disk Init dialog repeats forever, exactly: **"This disk is unreadable: Do you want to initialize it?"** with buttons **Eject** (default) and **Initialize**. The dialogs come in pairs: two back to back, then about 2 seconds, then two more, and so on. This makes the machine unusable. Screenshots: [floppy](hw/A10-floppy-608-unreadable.webp), [SCSI](hw/A10-scsi-75-unreadable.webp).
+- Both: the Disk Init dialog repeats forever, exactly: **"This disk is unreadable: Do you want to initialize it?"** with buttons **Eject** (default) and **Initialize**. This makes the machine unusable. Screenshots: [floppy](hw/A10-floppy-608-unreadable.webp), [SCSI](hw/A10-scsi-75-unreadable.webp).
+- The dialogs come one after another and never overlap, often the next one instantly. On first report they seemed to come in pairs (two back to back, then about 2 seconds); on closer play the pairing seems to show only on the SCSI boot, and the user is not sure of it. Don't lean on the pairing.
+- Floppy 2 (OSD slot S3) has never had an image mounted in any test. The user does not want a second drive attached during development, and believed it was disabled; the build still has `EXT_DRIVE(1)` and the OSD entry. Don't change that without the user's go-ahead.
+- Reference: MAME 0.275 macprtb booting the same 6.0.8 image shows no unreadable dialog by 70 s (only its own PB4 phantom), so the dialog comes from the core.
 
 ## A09 (1b6bd60, SCC fix) and earlier
 
