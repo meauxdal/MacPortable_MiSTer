@@ -7,6 +7,10 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## Next build (56bad80 and later): external drive removed
+
+56bad80 builds with `EXT_DRIVE(0)` and no Floppy 2 OSD slot, as the user asked. Not yet built or tested. Watch whether the unreadable-disk dialogs change.
+
 ## A10 (0f64473, VIA PB4 drive select), 2026-12-01
 
 - Floppy: reaches the Finder. The phantom second "System Tools" icon is gone; only one System Tools icon shows.
