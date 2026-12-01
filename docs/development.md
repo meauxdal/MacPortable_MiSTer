@@ -55,7 +55,9 @@ There's no power switch: after a core load or reset, press a key to turn the Por
 - `bitsavers/pdf/apple/mac/mess/`: MESS wiki notes on the M50753 PMUs (port assignments; the Portable/PB100 PMU differs from later ones in command `$78`), the EASC, and Mac technical notes.
 - `bitsavers/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf`, `inside-macintosh-1992-1994/1994-devices.pdf` (Power Manager, SCSI, serial and disk drivers), `PN_072-0228_Apple_Service_Technical_Procedures_Macintosh_Family_Volume_Two-Mar_1992.pdf`.
 
-Not there: a Zilog Z8530 datasheet, an R65C22 or NCR 5380 datasheet, and a Portable-specific developer note.
+- Top level, added 2026-12-01: `PowerBook_100.pdf` (the PowerBook 100 Developer Note as text-searchable PDF), `atp_macintoshportable.pdf` (Apple Technical Procedures for the Portable), `Zilog_SCC_ESCC_User's_Manual.pdf`, `R65C22J1.pdf` (Rockwell VIA), `NCR 5380-53C80 SCSI Interface Chip Design Manual.pdf`, and `Portable and PowerBook 100 Technical Note.txt` (a 68kMLA forum post, not Apple's). The forum note says: the Portable keeps 128 bytes of PRAM in the Power Manager, and `ReadXPram`/`WriteXPram` map the logical ranges `$00-$1F`, `$40-$5F`, `$70-$8F` and `$E0-$FF` onto PMU addresses `$00-$7F` (the original 20 bytes live in the same space); the original and backlit Portables use the identical ROM, and the backlit model is told apart by the byte at `$FC0200` (`$A5`, `$A3` or `$AD` backlit; an original reads `$E1`); the PowerBook 100 ROM is the Portable ROM with hand patches to the warm-start code that add SCSI target mode.
+
+No Apple developer note for the original Portable exists.
 
 ## MAME reference
 
