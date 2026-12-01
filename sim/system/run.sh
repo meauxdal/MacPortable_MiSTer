@@ -35,6 +35,15 @@ if [ ! -f via6522.v ] || [ "$REPO/rtl/via6522.vhd" -nt via6522.v ]; then
 		> via6522.v 2>/dev/null
 fi
 
+# EXT_DRIVE=0: build a copy of the top with no external floppy drive, as
+# MAME's macprtb has, so the two can be compared access for access
+TOP="$REPO/MacPortable.sv"
+if [ -n "$EXT_DRIVE" ]; then
+	sed "s/portable_floppy #(.EXT_DRIVE([01]))/portable_floppy #(.EXT_DRIVE($EXT_DRIVE))/" \
+		"$TOP" > MacPortable_sim.sv
+	TOP="$WORK/MacPortable_sim.sv"
+fi
+
 R="$REPO/rtl"
 verilator --binary --timing -j 0 -O3 --x-assign fast --x-initial fast \
 	--noassert -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
@@ -58,7 +67,7 @@ verilator --binary --timing -j 0 -O3 --x-assign fast --x-initial fast \
 	"$R/addrDecoder.v" "$R/addrController_top.v" "$R/cpu_wait.v" \
 	"$R/pmu/m740.sv" "$R/pmu/m50753.sv" "$R/pmu/pmu_glue.sv" \
 	"$R/dataController_top.sv" "$R/portableVideo.v" "$R/portableASC.sv" \
-	"$R/rtc.v" "$REPO/MacPortable.sv"
+	"$R/rtc.v" "$TOP"
 
 ./obj/Vtb +ms="$MS" +status="$STATUS" "$@"
 echo "logs in $WORK: io.log pc.log screen.pbm"
