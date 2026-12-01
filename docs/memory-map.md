@@ -63,6 +63,15 @@ From MAME's header comment and the J21 PMGR connector on sh 2:
 - Display: 60.15 Hz, 640 × 400 visible.
 - PMU (M50753): 3.93216 MHz.
 
+## Read values that differ from MAME (reviewed 2026-12-01, kept as they are)
+
+A sim-versus-MAME I/O log comparison (6.0.8 floppy boot, first ~4.8 s) found four read-value differences. None changed the ROM's path, and in each case MAME's value is an artifact of the emulator rather than evidence about the hardware, so the core keeps its own:
+
+- **Unmapped reads** (`$FE0000`, `$F80000-$F80088`): MAME reads `$0000`, the core `$FFFF`. MAME's 0 is just its default for `noprw()` and unmapped space. The ROM only uses `$FE0000` as a timed dummy access, and the `$F80000` probe only needs something other than `$55AAAA55`. The real behaviour (float or bus error) is still an open question, below.
+- **VIA port A / port B input bits** (PA5 `$A7` vs `$87`; PB5 1 vs 0): MAME's `via_in_a` returns the PMU's last P2 latch whatever its direction register says, and `via_in_b` hard-codes undriven bits to 0. The core models the shared bus: a pin neither side drives floats high.
+- **SWIM data register** (core `$80`, MAME `$00` at the same access): `se30_swim.v` follows the IWM spec ($FF with the motor off, otherwise the read latch) and is proven on the SE/30 core. With the motor on, the value read depends on where the read falls against the bit stream, so the difference is most likely timing, not a wrong idle value.
+- **SCC channel B RR2** (core `$06`, MAME `$00`): the Z8530 returns the status-modified vector from RR2B regardless of WR9 VIS, with "no interrupt pending" encoded as 011 in V3-V1, so `$06` from a base vector of 0 is right. MAME's `z80scc` gives `$00` there.
+
 ## Open questions
 
 - Exact unmapped-access behaviour (bus error or float). Matters for the `$F80000` probe and for RAM sizing.
