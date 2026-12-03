@@ -3,13 +3,10 @@ module dataController_top(
 	input clk32,					// clk_sys, 31.3344 MHz (2x the Plus dot clock)
 	input clk8_en_p,
 	input clk8_en_n,
-	input clk16_en_n,		// for the IWM read-latch clear only, see iwm.v
 	input E_rising,
 	input E_falling,
 
 	// system control:
-	input machineType, // 0 - Mac Plus, 1 - Mac SE
-	input turbo,			// 16 MHz CPU; scales the IWM read-latch clear
 	input _systemReset,
 	// Power Manager: its own reset (MiSTer reset, firmware load) and the
 	// firmware download; see rtl/pmu/pmu_glue.sv
@@ -29,11 +26,11 @@ module dataController_top(
 
 	// 68000 CPU memory interface:
 	input [15:0] cpuDataIn,
-	// SCSI pseudo-DMA hold-off -> MacPlus.sv withholds DTACK. See ncr5380.sv.
+	// SCSI pseudo-DMA hold-off -> MacPortable.sv withholds DTACK. See ncr5380.sv.
 	output        scsi_bus_hold,
 
 	// CD-DA pair from the SCSI CD target's audio engine. Exact zeros when not
-	// playing; MacPlus.sv sums them into the Mac's audio through rtl/cd_mix.v.
+	// playing; MacPortable.sv sums them into the Mac's audio through rtl/cd_mix.v.
 	output signed [15:0] cd_snd_l,
 	output signed [15:0] cd_snd_r,
 
@@ -48,7 +45,7 @@ module dataController_top(
 	// peripherals:
 	input selectSCSI,
 	input selectSCC,
-	input selectIWM,
+	input selectSWIM,
 	input selectVIA,
 	input selectOverlayOff,
 	input selectVRAM,
@@ -60,7 +57,6 @@ module dataController_top(
 	input _cpuVMA,
 	
 	// RAM/ROM:
-	input cpuBusControl,	
 	input [15:0] memoryDataIn,
 	output [15:0] memoryDataOut,
 	input memoryLatch,
@@ -93,50 +89,12 @@ module dataController_top(
 
 	// audio
 	output signed [15:0] asc_l, asc_r,
-	input loadSound,
-	
-	// misc
+
+	// SWIM and drive signals from portable_floppy.sv.
 	output memoryOverlayOn,
-	input [1:0] insertDisk,
-	input [1:0] img800k,    // mounted file is 819,200 bytes: see floppy.v's port comment
-	input [1:0] diskTags,
-	input drive800k,        // drive mechanism: see floppy.v's port comment
-	input [1:0] mediaSides, // what the medium said at mount: see floppy.v
-	input [1:0] moof,       // the image is a MOOF bitstream: see floppy_moof.v
-	input seFDHD,
-	// the SWIM and its two FDHDs live in rtl/portable_floppy.sv (the SE/30
-	// core's floppy stack); only its read data and the head select cross here
-	input [15:0] fdhdDataOut,
-	output hdsel,           // VIA PB5 (HDSEL): the drives' SEL line
+	input [15:0] swimDataOut,
+	output hdsel,           // VIA PB5: drive head select
 	output drvsel,          // VIA PB4: 0 internal drive, 1 external
-	output [1:0] diskEject,
-	output [1:0] diskMotor,
-	output [1:0] diskAct,
-
-	output [21:0] dskReadAddrInt,
-	input dskReadAckInt,
-	output [21:0] dskReadAddrExt,
-	input dskReadAckExt,
-
-	// floppy write path
-	input [1:0] writeProtect, // {ext,int}
-
-	output [21:0] dskWriteAddrInt,
-	output [15:0] dskWriteDataInt,
-	output  [1:0] dskWriteDsInt,
-	output        dskWriteReqInt,
-	input         dskWriteAckInt,
-	output [21:0] dskWriteAddrExt,
-	output [15:0] dskWriteDataExt,
-	output  [1:0] dskWriteDsExt,
-	output        dskWriteReqExt,
-	input         dskWriteAckExt,
-
-	// commit notice, per drive - see iwm.v's dskCommit* ports
-	output        dskCommitDoneInt,
-	output [21:0] dskCommitAddrInt,
-	output        dskCommitDoneExt,
-	output [21:0] dskCommitAddrExt,
 
 	// connections to io controller
 	input   [SCSI_DEVS-1:0] img_mounted,
@@ -150,40 +108,13 @@ module dataController_top(
 	input             [4:0] sd_buff_addr_hi,  // hps_io addr[12:8], CD-DA frames
 	input            [15:0] sd_buff_dout,
 	output           [15:0] sd_buff_din[SCSI_DEVS],
-	input                   sd_buff_wr,
-
-	// DCD (Apple HD20) on the external drive port: its own hps_io slot
-	output           [31:0] dcd_sd_lba,
-	output                  dcd_sd_rd,
-	output                  dcd_sd_wr,
-	input                   dcd_sd_ack,
-	input             [7:0] dcd_sd_buff_addr,
-	input            [15:0] dcd_sd_buff_dout,
-	output           [15:0] dcd_sd_buff_din,
-	input                   dcd_sd_buff_wr,
-	input                   dcd_img_mounted,
-	input            [63:0] dcd_img_size,
-	input                   dcd_img_readonly
+	input                   sd_buff_wr
 );
 	
 	parameter SCSI_DEVS = 2;
 	// Index of the CD-ROM target inside the SCSI arrays, or SCSI_DEVS for none.
 	parameter SCSI_CD_DEV = SCSI_DEVS;
 	
-	reg loadSoundD;
-	always @(posedge clk32)
-		if (clk8_en_n) loadSoundD <= loadSound;
-
-	// spindle duty for a 400K drive; see rtl/disk_pwm_duty.v
-	wire [8:0] disk_pwm;
-	disk_pwm_duty disk_pwm_duty_inst
-	(
-		.clk        ( clk32 ),
-		.sample_en  ( clk8_en_p && loadSoundD ),
-		.sample     ( memoryDataIn[5:0] ),
-		.duty_index ( disk_pwm )
-	);
-
 	// CPU reset generation
 	// For initial CPU reset, RESET and HALT must be asserted for at least 100ms = 800,000 clocks of clk8
 	reg [19:0] resetDelay; // 20 bits = 1 million
@@ -210,19 +141,8 @@ module dataController_top(
 	wire SEL;
 	wire _viaIrq, _sccIrq, sccWReq;
 	wire [15:0] viaDataOut;
-	wire [15:0] iwmDataOut;
-	wire [1:0] iwmEject, iwmMotor, iwmAct;
-	wire [1:0] fdhdEject = 2'b00, fdhdMotor = 2'b00, fdhdAct = 2'b00;
-	wire [21:0] iwmReadAddrInt, iwmReadAddrExt;
-	wire [21:0] fdhdReadAddrInt = 22'd0, fdhdReadAddrExt = 22'd0;
 	assign hdsel = SEL;
 	assign drvsel = via_pb_oe[4] & via_pb_o[4];
-
-	assign diskEject = seFDHD ? fdhdEject : iwmEject;
-	assign diskMotor = seFDHD ? fdhdMotor : iwmMotor;
-	assign diskAct = seFDHD ? fdhdAct : iwmAct;
-	assign dskReadAddrInt = seFDHD ? fdhdReadAddrInt : iwmReadAddrInt;
-	assign dskReadAddrExt = seFDHD ? fdhdReadAddrExt : iwmReadAddrExt;
 	wire [7:0] sccDataOut;
 	wire [7:0] scsiDataOut;
 	wire scsiIrq;
@@ -253,10 +173,10 @@ module dataController_top(
 		
 
 	reg [15:0] cpu_data;
-	always @(posedge clk32) if (cpuBusControl && memoryLatch) cpu_data <= memoryDataIn;
+	always @(posedge clk32) if (memoryLatch) cpu_data <= memoryDataIn;
 
 	// CPU-side data output mux
-	assign cpuDataOut = selectIWM ? (seFDHD ? fdhdDataOut : iwmDataOut) :
+	assign cpuDataOut = selectSWIM ? swimDataOut :
 							  selectVIA ? viaDataOut :
 							  selectSCC ? { sccDataOut, 8'hEF } :
 							  selectSCSI ? { scsiDataOut, 8'hEF } :
@@ -266,7 +186,7 @@ module dataController_top(
 							  // empty space reads high, so the $F80000 diagnostic probe
 							  // never sees its $55AAAA55 signature
 							  (selectPDSID || selectNone) ? 16'hFFFF :
-							  (cpuBusControl && memoryLatch) ? memoryDataIn : cpu_data;
+							  memoryLatch ? memoryDataIn : cpu_data;
 	
 	// Memory-side
 	assign memoryDataOut = cpuDataIn;
@@ -314,8 +234,6 @@ module dataController_top(
 	end
 
 	// VIA
-	wire driveSel; // internal drive select, 0 - upper, 1 - lower
-
 	wire [7:0] via_pa_i, via_pa_o, via_pa_oe;
 	wire [7:0] via_pb_i, via_pb_o, via_pb_oe;
 	wire viaIrq;
@@ -328,7 +246,6 @@ module dataController_top(
 	wire pmack_n, pmint_n, onesec;
 
 	//port A: from pmu_glue below
-	assign driveSel = 1'b1;
 	assign memoryOverlayOn = romOverlay;
 
 	//port B: 7 SCC write request, 5 HDSEL, 4 drive select (an output; the
@@ -439,69 +356,6 @@ module dataController_top(
 	);
 
 	wire cb2_o, cb2_t;
-
-	// IWM
-	iwm i(
-		.clk(clk32),
-		.cep(clk8_en_p),
-		.cen(clk8_en_n),
-		.cen16(clk16_en_n),
-		.turbo(turbo),
-		._reset(_cpuReset && !seFDHD),
-		.selectIWM(selectIWM && !seFDHD),
-		._cpuRW(_cpuRW),
-		._cpuLDS(_cpuLDS),
-		.dataIn(cpuDataIn),
-		.cpuAddrRegHi(cpuAddrRegHi),
-		.SEL(SEL),
-		.driveSel(driveSel),
-		.dataOut(iwmDataOut),
-		.insertDisk(seFDHD ? 2'b00 : insertDisk),
-		.img800k(img800k),
-		.diskTags(diskTags),
-		.drive800k(drive800k),
-		.mediaSides(mediaSides),
-		.moof(moof),
-		.disk_pwm(disk_pwm),
-		.diskEject(iwmEject),
-		.diskMotor(iwmMotor),
-		.diskAct(iwmAct),
-
-		.dskReadAddrInt(iwmReadAddrInt),
-		.dskReadAckInt(dskReadAckInt && !seFDHD),
-		.dskReadAddrExt(iwmReadAddrExt),
-		.dskReadAckExt(dskReadAckExt && !seFDHD),
-		.dskReadData(memoryDataIn[7:0]),
-
-		.writeProtect(writeProtect),
-		.dskWriteAddrInt(dskWriteAddrInt),
-		.dskWriteDataInt(dskWriteDataInt),
-		.dskWriteDsInt(dskWriteDsInt),
-		.dskWriteReqInt(dskWriteReqInt),
-		.dskWriteAckInt(dskWriteAckInt),
-		.dskWriteAddrExt(dskWriteAddrExt),
-		.dskWriteDataExt(dskWriteDataExt),
-		.dskWriteDsExt(dskWriteDsExt),
-		.dskWriteReqExt(dskWriteReqExt),
-		.dskWriteAckExt(dskWriteAckExt),
-
-		.dskCommitDoneInt(dskCommitDoneInt),
-		.dskCommitAddrInt(dskCommitAddrInt),
-		.dskCommitDoneExt(dskCommitDoneExt),
-		.dskCommitAddrExt(dskCommitAddrExt),
-
-		.dcd_sd_lba(dcd_sd_lba),
-		.dcd_sd_rd(dcd_sd_rd),
-		.dcd_sd_wr(dcd_sd_wr),
-		.dcd_sd_ack(dcd_sd_ack),
-		.dcd_sd_buff_addr(dcd_sd_buff_addr),
-		.dcd_sd_buff_dout(dcd_sd_buff_dout),
-		.dcd_sd_buff_din(dcd_sd_buff_din),
-		.dcd_sd_buff_wr(dcd_sd_buff_wr),
-		.dcd_img_mounted(dcd_img_mounted),
-		.dcd_img_size(dcd_img_size),
-		.dcd_img_readonly(dcd_img_readonly)
-	);
 
 	// SCC
 	scc s(

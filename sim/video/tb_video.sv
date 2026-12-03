@@ -14,15 +14,13 @@ module tb_video;
 	wire hs, vs, active_v, de, white;
 
 	addrController_top bus_model (
-		.clk(clk), .turbo(1'b1), .ramMB(4'd4), .memoryOverlayOn(1'b0),
+		.clk(clk), .ramMB(4'd4), .memoryOverlayOn(1'b0),
 		.clk8(), .clk8_en_p(), .clk8_en_n(), .clk16_en_p(), .clk16_en_n(),
 		.cpuAddr(addr), ._cpuAS(as_n), ._cpuRW(rw), ._cpuUDS(uds_n), ._cpuLDS(lds_n),
 		.memoryAddr(), ._memoryUDS(), ._memoryLDS(), ._romOE(), ._ramOE(), ._ramWE(ram_we_n),
 		.dioBusControl(), .cpuBusControl(), .memoryLatch(),
-		.selectSCSI(), .selectSCC(), .selectIWM(), .selectVIA(), .selectRAM(), .selectROM(),
+		.selectSCSI(), .selectSCC(), .selectSWIM(), .selectVIA(), .selectRAM(), .selectROM(),
 		.selectOverlayOff(), .selectVRAM(select_vram), .selectASC(), .selectPDSID(), .selectNone(),
-		._audio_vblank(), .snd_alt(1'b0), .loadSound(), .snd_advance(),
-		.dskReadAddrInt(22'd0), .dskReadAckInt(), .dskReadAddrExt(22'd0), .dskReadAckExt(),
 		.dskLoadAddrInt(22'd0), .dskLoadAddrExt(22'd0),
 		.dskLoadReqInt(1'b0), .dskLoadReqExt(1'b0), .dskLoadAckInt(), .dskLoadAckExt(),
 		.dskLoadWrEn(), .dskLoadSelExt(),

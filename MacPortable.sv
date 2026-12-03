@@ -90,8 +90,6 @@ localparam CONF_STR = {
 	// audio tracks are played by rtl/cd_audio.sv. The extension list must
 	// match MacLC.sv's.
 	"SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
-	// Apple HD20 on the external floppy port, a hard disk image like SCSI
-	"D3SC5,HDAIMGVHD,HD20;",
 	"-;",
 	// Model, CPU and Memory are sampled at reset; Speed applies live.
 	// Model picks the Mac ROM: v1 (boot0.rom, Portable M5120 and backlit
@@ -241,7 +239,7 @@ wire pmu_disp_blank;           // the PMU's DISP BLANK/, for the 640x400 video
 // (the ncr5380's device order, not the hps_io slot order; see below)
 localparam SCSI_DEVS   = 3;
 localparam SCSI_CD_DEV = 2;
-// VDNUM: slots 0/1 SCSI disks, 2/3 floppies, 4 CD-ROM, 5 the HD20,
+// VDNUM: slots 0/1 SCSI disks, 2/3 floppies, 4 CD-ROM, 5 unused,
 // 6 the PRAM image. Slot 7 must stay empty: Main's mount notice uses
 // bit 7 as the read-only flag (see MacLC.sv).
 localparam VDNUM = 7;
@@ -275,12 +273,9 @@ assign sd_buff_din[0] = scsi_sd_buff_din[0];
 assign sd_buff_din[1] = scsi_sd_buff_din[1];
 assign sd_buff_din[4] = scsi_sd_buff_din[SCSI_CD_DEV];
 
-// slot 5, the HD20; rtl/dcd.v owns it outright
-wire [31:0] dcd_sd_lba;
-wire        dcd_sd_rd, dcd_sd_wr;
-wire [15:0] dcd_sd_buff_din;
-assign sd_lba[5]      = dcd_sd_lba;
-assign sd_buff_din[5] = dcd_sd_buff_din;
+// Slot 5 is unused. Keep the PRAM image on its existing slot 6.
+assign sd_lba[5] = 0;
+assign sd_buff_din[5] = 0;
 
 // CD-ROM drive present; disabled (status[18]) makes the target never answer
 wire cd_enable = ~status[18];
@@ -464,12 +459,6 @@ assign AUDIO_MIX = 0;
 
 
 
-// One machine, so the old model straps are constants. machineType 1 keeps
-// the SE-side cpu_wait slots until they are reworked for the Portable. The Portable's floppy is a SWIM with an
-// FDHD SuperDrive, which is the SE FDHD path (fdhd_swim.v).
-wire       machineType = 1'b1;
-wire       drive800k   = 1'b1;
-wire       seFDHD      = 1'b1;
 // boot0.rom: v1 ROM 96CA3846; boot1.rom: v2 ROM 96645F9C; boot2.rom: PMU
 wire [1:0] romSlot     = {1'b0, status_model};
 
@@ -757,8 +746,7 @@ wire osd_pending = (status[19]    != status_model) |
                    (status[4:1]   != status_mem)   |
                    pram_mount_deferred;
 
-// bit 3: the SWIM path is read-only and has no HD20, so Floppy Write
-// Protect and HD20 stay greyed out
+// Bit 3 keeps the existing Floppy Write Protect menu state.
 assign status_menumask = {12'd0, 1'b1, osd_pending, 2'b00};
 			  
 //
@@ -832,15 +820,14 @@ wire _romOE;
 wire _ramOE, _ramWE;
 wire _memoryUDS, _memoryLDS;
 wire dioBusControl;
-wire cpuBusControl;
 wire [23:0] memoryAddr;
 wire [15:0] memoryDataOut;
-wire memoryLatch;
+wire memoryLatch, memoryReady;
 
 // peripherals
-wire pixelOut, _vblank, _audio_vblank, vid_de, hsync, vsync;
+wire pixelOut, _vblank, vid_de, hsync, vsync;
 wire [15:0] vramDataOut;
-wire memoryOverlayOn, selectSCSI, selectSCC, selectIWM, selectVIA, selectRAM, selectROM, selectOverlayOff;
+wire memoryOverlayOn, selectSCSI, selectSCC, selectSWIM, selectVIA, selectRAM, selectROM, selectOverlayOff;
 wire selectVRAM, selectASC, selectPDSID, selectNone;
 
 // Installed RAM in megabytes. The OSD Memory option still offers the Plus
@@ -849,16 +836,6 @@ wire selectVRAM, selectASC, selectPDSID, selectNone;
 wire [3:0] ramMB = (status_mem > 4'd8) ? 4'd9 : status_mem + 4'd1;
 wire        scsi_bus_hold; // SCSI pseudo-DMA back-pressure, see ncr5380.sv
 wire [15:0] dataControllerDataOut;
-
-// audio
-wire loadSound;
-wire snd_advance;
-
-// floppy disk image interface
-wire dskReadAckInt;
-wire [21:0] dskReadAddrInt;
-wire dskReadAckExt;
-wire [21:0] dskReadAddrExt;
 
 // the floppy stack (rtl/portable_floppy.sv) on SDRAM extra slot 3: one
 // write or read in flight at a time, on the drive's own channel
@@ -872,59 +849,40 @@ wire        dskLoadRdEn;
 wire  [1:0] flp_motor;
 wire        flp_busy;
 wire [15:0] flpDataOut;
+wire        swimReady;
 wire        flp_hdsel, flp_drvsel;
 
 // OSD Floppy Write Protect: every image mounts read-only
 wire floppy_lock = status[9];
 
-wire cpu_wait_hold;  // see cpu_wait below
-
-// dtack generation in turbo mode
-reg  turbo_dtack_en, cpuBusControl_d;
-always @(posedge clk_sys) begin
-	if (!_cpuReset) begin
-		turbo_dtack_en <= 0;
-	end
-	else begin
-		cpuBusControl_d <= cpuBusControl;
-		if (_cpuAS) turbo_dtack_en <= 0;
-		if (!_cpuAS & ((!cpuBusControl_d & cpuBusControl) | (!selectROM & !selectRAM))) turbo_dtack_en <= 1;
-	end
-end
-
-// VPA: interrupt acknowledge (autovectors) and the VIA's synchronous cycles.
-// The Plus took all of $E00000-$FFFFFF this way; on the Portable that range
-// is every I/O device, so only the VIA keeps it. The real GLU clocks the VIA
-// itself (VIA_CLOCK, CPU/20) and may not use VPA for it at all.
-assign      _cpuVPA = (cpuFC == 3'b111) ? 1'b0 : ~selectVIA;
-// SCSI back-pressure: scsi_bus_hold stretches a pseudo-DMA access the target
-// cannot serve yet (see ncr5380.sv); bounded by the target's io-stall watchdog
-assign      _cpuDTACK = ~(!_cpuAS && !selectVIA && cpuFC != 3'b111) | (status_turbo & !turbo_dtack_en) | scsi_bus_hold | cpu_wait_hold;
-
 wire        cpu_en_p      = status_turbo ? clk16_en_p : clk8_en_p;
 wire        cpu_en_n      = status_turbo ? clk16_en_n : clk8_en_n;
 
+// The VIA model uses the CPU's synchronous E-clock cycle. Interrupt
+// acknowledges also use VPA for autovectors.
+wire vpa_cycle = selectVIA || cpuFC == 3'b111;
+assign _cpuVPA = !vpa_cycle;
+
+// fx68k's first DTACK sample capable of finishing a cycle is the second
+// phi2 after AS falls. At 16 MHz, wait one more clock for Portable SRAM
+// and two more for ROM. PowerBook 100 RAM has no nominal wait state.
+// Guide to the Macintosh Family Hardware, 2nd ed., pp. 205, 209, 233;
+// PowerBook 100 Developer Note, pp. 10-11.
+reg [1:0] bus_age = 0;
+always @(posedge clk_sys) begin
+	if (_cpuAS) bus_age <= 0;
+	else if (cpu_en_n && bus_age != 3) bus_age <= bus_age + 1'd1;
+end
+wire memory_timing_hold = status_turbo &&
+                          ((selectROM && bus_age < 3) ||
+                           (selectRAM && !status_model && bus_age < 2));
+wire memory_access = selectRAM || (selectROM && _cpuRW);
+assign _cpuDTACK = _cpuAS || vpa_cycle || memory_timing_hold ||
+                   (memory_access && !memoryReady) ||
+                   (selectSWIM && !swimReady) || scsi_bus_hold;
+
 wire        is68000       = status_cpu == 0;
 
-// Real Plus/SE wait states; 68000 at 8 MHz only
-cpu_wait cpu_wait
-(
-	.clk         ( clk_sys                  ),
-	.clk8_en_p   ( clk8_en_p                ),
-	.authentic   ( !status_turbo && is68000 ),
-	.machineType ( machineType              ),
-	._audio_vblank ( _audio_vblank          ),
-	.snd_advance ( snd_advance              ),
-	._cpuAS      ( _cpuAS                   ),
-	.selectRAM   ( selectRAM                ),
-	.selectROM   ( selectROM                ),
-	.selectSCSI  ( selectSCSI               ),
-	.selectIWM   ( selectIWM                ),
-	.selectSCC   ( selectSCC                ),
-	.phase       (                          ),
-	.display     (                          ),
-	.hold        ( cpu_wait_hold            )
-);
 assign      _cpuReset_o   = is68000 ? fx68_reset_n : tg68_reset_n;
 assign      _cpuRW        = is68000 ? fx68_rw : tg68_rw;
 assign      _cpuAS        = is68000 ? fx68_as_n : tg68_as_n;
@@ -1061,20 +1019,20 @@ addrController_top ac0
 	._cpuLDS(_cpuLDS),
 	._cpuRW(_cpuRW),
 	._cpuAS(_cpuAS),
-	.turbo(status_turbo),
 	.ramMB(ramMB),
 	.memoryAddr(memoryAddr),
 	.memoryLatch(memoryLatch),
+	.memoryReady(memoryReady),
 	._memoryUDS(_memoryUDS),
 	._memoryLDS(_memoryLDS),
 	._romOE(_romOE), 
 	._ramOE(_ramOE), 
 	._ramWE(_ramWE),
 	.dioBusControl(dioBusControl),	
-	.cpuBusControl(cpuBusControl),	
+	.cpuBusControl(),
 	.selectSCSI(selectSCSI),
 	.selectSCC(selectSCC),
-	.selectIWM(selectIWM),
+	.selectSWIM(selectSWIM),
 	.selectVIA(selectVIA),
 	.selectRAM(selectRAM),
 	.selectROM(selectROM),
@@ -1083,17 +1041,7 @@ addrController_top ac0
 	.selectASC(selectASC),
 	.selectPDSID(selectPDSID),
 	.selectNone(selectNone),
-	._audio_vblank(_audio_vblank),
 	.memoryOverlayOn(memoryOverlayOn),
-
-	.snd_alt(1'b0),
-	.loadSound(loadSound),
-	.snd_advance(snd_advance),
-
-	.dskReadAddrInt(dskReadAddrInt),
-	.dskReadAckInt(dskReadAckInt),
-	.dskReadAddrExt(dskReadAddrExt),
-	.dskReadAckExt(dskReadAckExt),
 
 	.dskLoadAddrInt(flp_load_addr),
 	.dskLoadReqInt(flp_load_req_int),
@@ -1119,11 +1067,8 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.clk32(clk_sys), 
 	.clk8_en_p(clk8_en_p),
 	.clk8_en_n(clk8_en_n),
-	.clk16_en_n(clk16_en_n),
 	.E_rising(E_rising),
 	.E_falling(E_falling),
-	.machineType(machineType),
-	.turbo(status_turbo),
 	._systemReset(n_reset),
 	.pmuReset(pmu_reset),
 	.pmuTimestamp(TIMESTAMP),
@@ -1148,7 +1093,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.cpuAddrRegLo(cpuAddr[2:1]),		
 	.selectSCSI(selectSCSI),
 	.selectSCC(selectSCC),
-	.selectIWM(selectIWM),
+	.selectSWIM(selectSWIM),
 	.selectVIA(selectVIA),
 	.selectOverlayOff(selectOverlayOff),
 	.selectVRAM(selectVRAM),
@@ -1157,9 +1102,8 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.ascAddr(cpuAddr[15:1]),
 	.selectPDSID(selectPDSID),
 	.selectNone(selectNone),
-	.cpuBusControl(cpuBusControl),
 	.memoryDataOut(memoryDataOut),
-	.memoryDataIn(sdram_do),
+	.memoryDataIn(sdram_out),
 	.memoryLatch(memoryLatch),
 
 	// peripherals
@@ -1188,44 +1132,10 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 
 	.asc_l(asc_l),
 	.asc_r(asc_r),
-	.loadSound(loadSound),
 
-	// floppy disk interface: the MacPlus IWM path stays built but idle
-	// (seFDHD = 1); the SWIM and drives are rtl/portable_floppy.sv below
-	.insertDisk(2'b00),
-	.img800k(2'b00),
-	.diskTags(2'b00),
-	.drive800k(drive800k),
-	.mediaSides(2'b00),
-	.moof(2'b00),
-	.seFDHD(seFDHD),
-	.fdhdDataOut(flpDataOut),
+	.swimDataOut(flpDataOut),
 	.hdsel(flp_hdsel),
 	.drvsel(flp_drvsel),
-	.diskEject(),
-	.dskReadAddrInt(dskReadAddrInt),
-	.dskReadAckInt(dskReadAckInt),
-	.dskReadAddrExt(dskReadAddrExt),
-	.dskReadAckExt(dskReadAckExt),
-	.diskMotor(),
-	.diskAct(),
-
-	.writeProtect(2'b11),
-	.dskWriteAddrInt(),
-	.dskWriteDataInt(),
-	.dskWriteDsInt(),
-	.dskWriteReqInt(),
-	.dskWriteAckInt(1'b0),
-	.dskWriteAddrExt(),
-	.dskWriteDataExt(),
-	.dskWriteDsExt(),
-	.dskWriteReqExt(),
-	.dskWriteAckExt(1'b0),
-
-	.dskCommitDoneInt(),
-	.dskCommitAddrInt(),
-	.dskCommitDoneExt(),
-	.dskCommitAddrExt(),
 
 	// block device interface for scsi disk
 	.img_mounted({img_mounted[4], img_mounted[1:0]}),
@@ -1244,27 +1154,13 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 
 	// CD-DA pair, mixed with the ASC stereo output above.
 	.cd_snd_l(cd_snd_l),
-	.cd_snd_r(cd_snd_r),
-
-	// block device interface for the HD20 (slot 5)
-	.dcd_sd_lba(dcd_sd_lba),
-	.dcd_sd_rd(dcd_sd_rd),
-	.dcd_sd_wr(dcd_sd_wr),
-	.dcd_sd_ack(sd_ack[5]),
-	.dcd_sd_buff_addr(sd_buff_addr[7:0]),
-	.dcd_sd_buff_dout(sd_buff_dout),
-	.dcd_sd_buff_din(dcd_sd_buff_din),
-	.dcd_sd_buff_wr(sd_buff_wr),
-	.dcd_img_mounted(img_mounted[5]),
-	.dcd_img_size(img_size),
-	.dcd_img_readonly(img_readonly)
+	.cd_snd_r(cd_snd_r)
 );
 
-// sd_rd/sd_wr are consumer outputs -> hps_io inputs; the SCSI, floppy and
-// HD20 requests are combined into the full VDNUM vectors here.
+// Block requests use the same slot numbering as sd_lba and sd_buff_din.
 wire [1:0] flp_sd_rd, flp_sd_wr;
-assign sd_rd = {pram_sd_rd, dcd_sd_rd, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
-assign sd_wr = {pram_sd_wr, dcd_sd_wr, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
+assign sd_rd = {pram_sd_rd, 1'b0, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
+assign sd_wr = {pram_sd_wr, 1'b0, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
 
 // The SWIM, its FDHDs and their image chains, from the SE/30 core.  The
 // external drive is left out during development (its OSD slot S3 too);
@@ -1276,12 +1172,13 @@ portable_floppy #(.EXT_DRIVE(0)) flp
 	.reset_n(pll_locked),     // power-up only: a reset keeps the disk in
 	.mac_reset_n(_cpuReset),
 
-	.selectSWIM(selectIWM),
+	.selectSWIM(selectSWIM),
 	._cpuUDS(_cpuUDS),
 	._cpuLDS(_cpuLDS),
 	.cpuAddrRegHi(cpuAddr[12:9]),
 	.dataIn(cpuDataOut),
 	.dataOut(flpDataOut),
+	.bus_ready(swimReady),
 	.hdsel(flp_hdsel),
 	.drvsel(flp_drvsel),
 
@@ -1365,7 +1262,7 @@ wire download_cycle = dio_download && dioBusControl;
 ////////////////////////// SDRAM /////////////////////////////////
 
 // region bases from rtl/sdram_map.vh
-wire dsk_cycle = dskReadAckInt || dskReadAckExt || dskLoadWrEn || dskLoadRdEn;
+wire dsk_cycle = dskLoadWrEn || dskLoadRdEn;
 
 wire [24:0] sdram_addr = download_cycle ? (`SDRAM_ROM_BASE  + dio_a[20:0])       :
                          ~_romOE        ? (`SDRAM_ROM_BASE  + rom_read_addr)     :
@@ -1375,13 +1272,8 @@ wire [24:0] sdram_addr = download_cycle ? (`SDRAM_ROM_BASE  + dio_a[20:0])      
 wire [15:0] sdram_din  = download_cycle ? dio_data  : dskLoadWrEn ? slot3_wr_data : memoryDataOut;
 wire  [1:0] sdram_ds   = download_cycle ? 2'b11     : dskLoadWrEn ? slot3_wr_ds    : { !_memoryUDS, !_memoryLDS };
 wire        sdram_we   = download_cycle ? dio_write : dskLoadWrEn ? 1'b1           : !_ramWE;
-wire        sdram_oe   = download_cycle ? 1'b0                  : (!_ramOE || !_romOE || dskReadAckInt || dskReadAckExt || dskLoadRdEn);
-wire [15:0] sdram_do   = download_cycle ? 16'hffff : (dskReadAckInt || dskReadAckExt) ? extra_rom_data_demux : sdram_out;
+wire        sdram_oe   = download_cycle ? 1'b0                  : (!_ramOE || !_romOE || dskLoadRdEn);
 
-// during rom/disk download ffff is returned so the screen is black during download
-// "extra rom" is used to hold the disk image. It's expected to be byte wide and
-// we thus need to properly demultiplex the word returned from sdram in that case
-wire [15:0] extra_rom_data_demux = memoryAddr[0]? {sdram_out[7:0],sdram_out[7:0]}:{sdram_out[15:8],sdram_out[15:8]};
 wire [15:0] sdram_out;
 
 assign SDRAM_CKE = 1;

@@ -54,6 +54,7 @@ module portable_floppy #(
 	input   [3:0] cpuAddrRegHi,   // A12-A9
 	input  [15:0] dataIn,
 	output [15:0] dataOut,
+	output        bus_ready,      // register access completed on C16M
 	input         hdsel,          // VIA PB5: the drives' SEL
 	input         drvsel,         // VIA PB4: 0 internal drive, 1 external
 
@@ -99,6 +100,7 @@ module portable_floppy #(
 	wire [7:0] wbyte  = !_cpuLDS ? dataIn[7:0] : dataIn[15:8];
 	wire [7:0] rbyte  = acc_done ? rd_q : swim_rdata;
 	assign dataOut = {rbyte, rbyte};
+	assign bus_ready = acc && acc_done;
 
 	always @(posedge clk) begin
 		if (!acc)

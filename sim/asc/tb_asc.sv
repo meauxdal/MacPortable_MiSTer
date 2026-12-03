@@ -19,7 +19,8 @@ module tb_asc;
 		.ramMB(4'd1), .selectASC(asc_select));
 	dataController_top dc (
 		.clk32(clk), .selectASC(asc_select), .ascAddr(addr[15:1]),
-		.selectIWM(1'b0), .selectVIA(1'b0), .selectSCC(1'b0),
+		.selectSWIM(1'b0), .selectVIA(1'b0), .selectSCC(1'b0),
+		.interruptSwitch(1'b0),
 		.selectSCSI(1'b0), .selectVRAM(1'b0), .selectPDSID(1'b0), .selectNone(1'b0),
 		.cpuDataIn(data_in), .cpuDataOut(data_out), ._cpuIPL(ipl_n), ._cpuRW(rw),
 		._cpuUDS(uds_n), ._cpuLDS(lds_n), .asc_l(left), .asc_r(right)
@@ -66,6 +67,7 @@ module tb_asc;
 		force dc._cpuReset = reset_n;
 		force dc._viaIrq = via_n;
 		force dc._sccIrq = scc_n;
+		force dc.pmuSoundOff = 1'b0;
 		repeat (2) @(negedge clk);
 		reset = 0;
 		read_bus('h0800, 0, 'hffff, 3);

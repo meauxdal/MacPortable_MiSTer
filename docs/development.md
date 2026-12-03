@@ -23,6 +23,7 @@ See [docs/memory-map.md](memory-map.md).
 1. Memory map and decode, ROM running to its start-up self-test.
 2. Power Manager (the ROM waits on it early in boot).
 3. Video, then floppy, SCSI and sound.
+4. Replace the inherited Plus/SE bus timing and sound-buffer DMA. See [CPU bus timing](memory-map.md#cpu-bus-timing).
 
 ## Setup
 
@@ -66,7 +67,7 @@ Use MAME 0.289 (`C:\Workspace\Git\mame0289b_x64\mame.exe`), not older builds: th
 Changes from 0.275 to 0.289 that touch the Portable, checked against the core on 2026-12-01:
 
 - **VBL on VIA CA1**: 0.275 toggled CA1 once per 60.15 Hz tick, so an edge-triggered CA1 interrupt came at only 30 Hz. 0.289 pulses CA1 for one line per frame. The core already feeds CA1 from the vertical blank, one active edge per frame. Timing comparisons made against 0.275 (such as the sim running ~0.5 s behind MAME by 4 s) need redoing on 0.289.
-- **SWIM wait states**: 0.289 adds 5 CPU cycles to every SWIM access, for consistency with the Mac II driver (MAME commit fc09efbad), not from Portable measurements. The core takes no extra wait on SWIM accesses; this is a candidate if floppy timing turns out to matter.
+- **SWIM wait states**. 0.289 adds five CPU cycles to every SWIM access based on the Mac II driver (MAME commit `fc09efbad`). The core waits for the SWIM register strobe to complete at C16M. A fixed Portable-specific delay still needs hardware evidence.
 - **M50753 INT1/INT2**: the request flag now also clears when the line is released. The core's PMU model latches the INT1 request on the vertical blank edge and the firmware clears it, the same in effect.
 - **VIA**: timer counters start at `$FFFF` rather than 0 and survive reset. The core's `via6522.vhd` already starts them from its reset pattern.
 - **ASC**: rewritten per variant and corrected against Doug Brown's ASCTester measurements (commit afed5d318). Compare `portableASC.sv` with it, and with the SE/30 core's `se30_asc.v`, when the sound work resumes.
@@ -74,6 +75,8 @@ Changes from 0.275 to 0.289 that touch the Portable, checked against the core on
 - **SCC**: receive clocking and receive interrupts reworked; RR2 is unchanged.
 
 ## Whole-core simulation
+
+`sh sim/bus/run.sh` uses Icarus Verilog to check SDRAM slot completion, late strobes, direction changes and floppy arbitration in isolation.
 
 `sim/system/run.sh [ms]` runs the real `MacPortable.sv` top under Verilator in WSL, with the real Mac ROM and PMU firmware from `rom/`. `sim/system/stubs.sv` stands in for the PLL, `hps_io` (which plays Main's boot ROM downloads), the SDRAM and the TG68K, and GHDL converts `rtl/via6522.vhd` for the sim only. It needs `verilator` 5.x and `ghdl`, builds in `~/macportable_syssim`, and runs about 13 ms of simulated time per second before the 68000 starts, a little slower after. Power on is Automatic, so the 68000 starts at about 0.7 s; the self-tests run until about 4.7 s and the disk search starts at about 5 s. `MODEL=1` selects the backlit / PowerBook 100 ROM.
 

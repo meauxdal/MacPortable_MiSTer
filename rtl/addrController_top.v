@@ -9,8 +9,6 @@ module addrController_top(
 	output clk16_en_p,
 	output clk16_en_n,
 
-	// system config:
-	input turbo,               // 0 = normal, 1 = faster
 	input [3:0] ramMB,          // installed RAM, 1-9 MB
 
 	// 68000 CPU memory interface:
@@ -30,11 +28,12 @@ module addrController_top(
 	output dioBusControl,
 	output cpuBusControl,
 	output memoryLatch,
+	output memoryReady,
 	
 	// peripherals:
 	output selectSCSI,
 	output selectSCC,
-	output selectIWM,          // the Portable's SWIM, at $F6xxxx
+	output selectSWIM,
 	output selectVIA,
 	output selectRAM,
 	output selectROM,
@@ -44,23 +43,11 @@ module addrController_top(
 	output selectPDSID,
 	output selectNone,
 	
-	// Inherited sound-buffer timing and CPU wait-state reference:
-	output _audio_vblank,
-	input  snd_alt,
-	output loadSound,
-	output snd_advance,
-		
 	// misc
 	input memoryOverlayOn,
 	
-	// interface to read dsk image from ram
-	input [21:0] dskReadAddrInt,
-	output dskReadAckInt,
-	input [21:0] dskReadAddrExt,
-	output dskReadAckExt,
-
 	// floppy_loader write port into RAM, on the previously unused extra slot 3;
-	// int has fixed priority. Address/control only, MacPlus.sv muxes the data.
+	// int has fixed priority. Address/control only, MacPortable.sv muxes the data.
 	input [21:0] dskLoadAddrInt,
 	input dskLoadReqInt,
 	output dskLoadAckInt,
@@ -68,7 +55,7 @@ module addrController_top(
 	input dskLoadReqExt,
 	output dskLoadAckExt,
 	output dskLoadWrEn,
-	// held for the whole grant cycle; MacPlus.sv muxes the write data on this
+	// held for the whole grant cycle; MacPortable.sv muxes the write data on this
 	output dskLoadSelExt,
 
 	// floppy_sd_writer read port on the same slot, below both write requests;
@@ -83,92 +70,69 @@ module addrController_top(
 	output dskLoadRdEn
 );
 
-	// -------------- audio engine ---------------
-	// The inherited Plus sound-buffer cadence still feeds the 400K
-	// floppy PWM and the CPU wait-state reference.
-	reg sndAdvance = 1'b0;
-	assign snd_advance = sndAdvance;
-
-	reg [21:0] audioAddr = 22'h3FFD00;
-	reg [8:0] audioClock = 9'd351, audioLine = 9'd369;
-	assign _audio_vblank = audioLine >= 9'd28;
-	always @(posedge clk) if (clk8_en_p) begin
-		sndAdvance <= audioClock == 9'd351;
-		if (audioClock == 9'd351) begin
-			audioClock <= 0;
-			if (audioLine == 9'd369) begin
-				audioLine <= 0;
-				audioAddr <= snd_alt ? 22'h3FA100 : 22'h3FFD00;
-			end else begin
-				audioLine <= audioLine + 1'b1;
-				audioAddr <= audioAddr + 22'd2;
-			end
-		end else begin
-			audioClock <= audioClock + 1'b1;
-		end
-	end
-
 	// Keep the existing CPU and I/O SDRAM slots. Slot 0 is now idle.
 	reg [1:0] busCycle = 0;
 	reg [1:0] busPhase = 0;
-	reg [1:0] extra_slot_count = 0;
+	reg [1:0] io_slot = 0;
 
 	always @(posedge clk) begin
 		busPhase <= busPhase + 1'd1;
-		if (busPhase == 2'b11)
+		if (busPhase == 2'b11) begin
 			busCycle <= busCycle + 2'd1;
+			if (busCycle == 2'b11) io_slot <= io_slot + 2'd1;
+		end
 	end
-	assign memoryLatch = busPhase == 2'd3;
+	wire slotEnd = busPhase == 2'd3;
 	assign clk8 = !busPhase[1];
 	assign clk8_en_p = busPhase == 2'b11;
 	assign clk8_en_n = busPhase == 2'b01;
 	assign clk16_en_p = !busPhase[0];
 	assign clk16_en_n = busPhase[0];
 
-	reg extra_slot_advance;
-	always @(posedge clk)
-		if (clk8_en_n) extra_slot_advance <= (busCycle == 2'b11);
-
-	// allocate memory slots in the extra cycle
-	always @(posedge clk) begin
-		if(clk8_en_p && extra_slot_advance) begin
-			extra_slot_count <= extra_slot_count + 2'd1;
-		end
-	end
-
 	// cpu controls memory bus during the second and fourth clock of the four-clock cycle
 	assign cpuBusControl = (busCycle == 2'b01) || (busCycle == 2'b11);
-	// IWM/audio gets 3rd cycle
+	// ROM downloads and floppy image transfers use the third cycle.
 	wire extraBusControl = (busCycle == 2'b10);
 	assign dioBusControl = extraBusControl;
-	// Audio gets extra slot 2.
-	assign loadSound = extraBusControl && (extra_slot_count == 2);
 
-	// RAM/ROM control signals
-	assign _romOE = ~(cpuBusControl && selectROM && _cpuRW);
-	
-	assign _ramOE = ~(loadSound || (cpuBusControl && selectRAM && _cpuRW));
-	assign _ramWE = ~(cpuBusControl && selectRAM && !_cpuRW);
+	// A late bus request cannot use a slot whose SDRAM command already
+	// started. Qualify it before the slot starts, then acknowledge at its end.
+	wire memoryAccess = (!_cpuUDS || !_cpuLDS) &&
+	                    (selectRAM || (selectROM && _cpuRW));
+	reg memoryGranted = 0, grantedRW;
+	reg memoryDone = 0, memoryRW;
+	always @(posedge clk) begin
+		if (slotEnd) begin
+			memoryGranted <= !cpuBusControl && memoryAccess;
+			grantedRW <= _cpuRW;
+		end else if (!memoryAccess || grantedRW != _cpuRW)
+			memoryGranted <= 0;
+		if (!memoryAccess) memoryDone <= 0;
+		else if (memoryLatch) begin
+			memoryDone <= 1;
+			memoryRW <= _cpuRW;
+		end
+	end
+	wire activeMemorySlot = memoryGranted && memoryAccess && grantedRW == _cpuRW;
+	assign memoryLatch = activeMemorySlot && slotEnd;
+	assign memoryReady = memoryDone && memoryAccess && memoryRW == _cpuRW;
+
+	assign _romOE = ~(activeMemorySlot && selectROM && _cpuRW);
+	assign _ramOE = ~(activeMemorySlot && selectRAM && _cpuRW);
+	assign _ramWE = ~(activeMemorySlot && selectRAM && !_cpuRW);
 	
 	assign _memoryUDS = cpuBusControl ? _cpuUDS : 1'b0;
 	assign _memoryLDS = cpuBusControl ? _cpuLDS : 1'b0;
-	wire [23:0] addrMux = loadSound ? {2'b00, audioAddr} : cpuAddr;
 
 	// ROM: one 256K image, mirrored through $900000-$9FFFFF and the overlay.
 	// RAM: linear from 0; the decoder keeps CPU accesses below ramMB.
 	wire rom_access = (cpuBusControl && selectROM);
-	wire [23:0] macAddr = rom_access ? {6'd0, addrMux[17:0]} : addrMux;
+	wire [23:0] macAddr = rom_access ? {6'd0, cpuAddr[17:0]} : cpuAddr;
 
-	// floppy emulation gets extra slots 0 and 1
-	assign dskReadAckInt = (extraBusControl == 1'b1) && (extra_slot_count == 0);
-	assign dskReadAckExt = (extraBusControl == 1'b1) && (extra_slot_count == 1);
-	// floppy image loader (mount-time SD->SDRAM copy) gets the previously
-	// unused extra slot 3. Fixed priority: int over ext.
-	//
 	// sdram.v issues ACTIVE from busPhase 0 and WRITE (column and data) from
 	// busPhase 1, so every control signal must hold for the whole 4-phase cycle.
 	//
-	// so the loader requests are sampled once at the cycle boundary, the grant
+	// Loader requests are sampled once at the cycle boundary, with the grant
 	// held for the whole cycle, and the ack pulsed late in busPhase 3
 	reg dskLoadReqIntR, dskLoadReqExtR;
 	reg dskFetchReqIntR, dskFetchReqExtR;
@@ -180,7 +144,7 @@ module addrController_top(
 	end
 
 	assign dskLoadSelExt = ~dskLoadReqIntR & dskLoadReqExtR;
-	wire dskLoadGrant  = (extraBusControl == 1'b1) && (extra_slot_count == 3) && (dskLoadReqIntR | dskLoadReqExtR);
+	wire dskLoadGrant  = (extraBusControl == 1'b1) && (io_slot == 3) && (dskLoadReqIntR | dskLoadReqExtR);
 	wire dskLoadAck    = dskLoadGrant && (busPhase == 2'b11);
 	assign dskLoadAckInt = dskLoadAck & ~dskLoadSelExt;
 	assign dskLoadAckExt = dskLoadAck &  dskLoadSelExt;
@@ -189,7 +153,7 @@ module addrController_top(
 	// reads take the slot only when neither write request has it; every term
 	// is a busPhase-3 register, so the choice holds for the whole cycle
 	wire dskFetchSelExt  = ~dskFetchReqIntR & dskFetchReqExtR;
-	wire dskFetchGrant   = (extraBusControl == 1'b1) && (extra_slot_count == 3) &&
+	wire dskFetchGrant   = (extraBusControl == 1'b1) && (io_slot == 3) &&
 	                       ~(dskLoadReqIntR | dskLoadReqExtR) && (dskFetchReqIntR | dskFetchReqExtR);
 	wire dskFetchAck     = dskFetchGrant && (busPhase == 2'b11);
 	assign dskFetchAckInt = dskFetchAck & ~dskFetchSelExt;
@@ -198,8 +162,6 @@ module addrController_top(
 
 	// byte offsets of each floppy image within the disk region (rtl/sdram_map.vh)
 	assign memoryAddr =
-		dskReadAckInt ? dskReadAddrInt + `DSK_INT_BYTE_OFF:   // first dsk image at 0
-		dskReadAckExt ? dskReadAddrExt + `DSK_EXT_BYTE_OFF:   // second dsk image at 4 MiB
 		dskLoadGrant  ? (dskLoadSelExt ? dskLoadAddrExt + `DSK_EXT_BYTE_OFF : dskLoadAddrInt + `DSK_INT_BYTE_OFF) :
 		dskFetchGrant ? (dskFetchSelExt ? dskFetchAddrExt + `DSK_EXT_BYTE_OFF : dskFetchAddrInt + `DSK_INT_BYTE_OFF) :
 		macAddr;
@@ -213,7 +175,7 @@ module addrController_top(
 		.selectRAM(selectRAM),
 		.selectROM(selectROM),
 		.selectOverlayOff(selectOverlayOff),
-		.selectSWIM(selectIWM),
+		.selectSWIM(selectSWIM),
 		.selectVIA(selectVIA),
 		.selectSCSI(selectSCSI),
 		.selectVRAM(selectVRAM),

@@ -65,7 +65,7 @@ module tb_top;
 		else if (emu.selectVIA)    kind_of = 4'd1;
 		else if (emu.selectSCC)    kind_of = 4'd2;
 		else if (emu.selectSCSI)   kind_of = 4'd3;
-		else if (emu.selectIWM)    kind_of = 4'd4;
+		else if (emu.selectSWIM)    kind_of = 4'd4;
 		else if (emu.selectASC)    kind_of = 4'd5;
 		else if (emu.selectPDSID)  kind_of = 4'd6;
 		else if (emu.selectNone)   kind_of = 4'd7;

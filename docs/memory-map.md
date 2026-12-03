@@ -33,6 +33,12 @@ The FPGA uses two byte lanes in on-chip video RAM. On the 68000 bus, UDS selects
 
 The MiSTer raster runs at 31.3344 MHz with 1220 × 427 totals and a 60.1497 Hz refresh. The LCD interface on sheet 6 shows an 8-bit panel data bus and a 16 MHz video-controller input. The FPGA serializes the pixels for MiSTer output. [Portable schematic](../schematics/portable_m5120.pdf)
 
+## CPU bus timing
+
+The Guide to the Macintosh Family Hardware, 2nd ed. (pp. 205, 209 and 233), specifies one wait state for Portable system and expansion SRAM and two for ROM. The PowerBook 100 Developer Note (pp. 10–11) specifies two for ROM and zero for RAM outside PSRAM refresh. At 15.6672 MHz the core uses those nominal minimums. Its SDRAM controller can extend a cycle until an assigned CPU slot completes. The optional 8 MHz mode uses the same slot completion without the 16 MHz minimums. PowerBook 100 PSRAM refresh and idle slowdowns have no guest-visible timing model yet.
+
+VRAM has its own storage and the ASC has its own sample clock. Neither consumes the CPU's SDRAM slots. The SWIM acknowledges after its register access has completed on C16M. SCSI pseudo-DMA can still hold off acknowledgment while waiting for its target. The FPGA VIA model continues to use a synchronous E-clock cycle with `/VPA`. Apple's guide describes the physical CPU GLU clocking the VIA directly and acknowledging it with `/DTACK` (p. 128).
+
 ## Interrupts
 
 From MAME, consistent with the GLU pins on sh 5 (VIAIRQ, ASC/SCC inputs, IPL0/IPL1 outputs):
