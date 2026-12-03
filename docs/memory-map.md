@@ -56,6 +56,8 @@ Both local ROMs install `$FB0000` at low-memory `$CC0` near ROM offset `$00470`.
 
 The FPGA mixes signed ASC PCM with CD-DA per channel. It approximates the Sony volume stage with linear gain. FIFO playback and continuous wavetable synthesis are implemented. Companding, recording, and one-shot wavetable control are outside this increment. Run the focused bus, playback, and interrupt fixture with `sh sim/asc/run.sh` using Icarus Verilog.
 
+In FIFO mode, a channel latches a full flag when a write brings it to 1,024 bytes and a half-full flag when playback drains it to 512 bytes. Reading `+$804` acknowledges and clears the flags. Clearing the FIFO through `+$803` discards queued samples without setting those flags. Wavetable mode averages all four voices and sends the same sample to both outputs. The ASC holds the last output in off mode. These behaviors follow Snow's original ASC model. Snow's FIFO clear and half-full changes cite ASCTester measurements on a Macintosh IIci.
+
 ## VIA wiring
 
 From MAME's header comment and the J21 PMGR connector on sh 2:

@@ -89,40 +89,39 @@ module tb_asc;
 		read_bus('h0000, 'h1256, 'hffff, 3);
 
 		// The ROM's mode-2 sequence writes two consecutive 68K words for each
-		// 24-bit increment. One sample step selects byte 1, then byte 2.
+		// 24-bit increment. Unequal voice pairs still produce dual mono.
 		for (integer voice = 0; voice < 4; voice = voice + 1) begin
 			write_bus(16'h0814 + 8*voice, 16'hff00, 3);
 			write_bus(16'h0816 + 8*voice, 16'h8000, 3);
 			read_bus(16'h0816 + 8*voice, 16'h8000, 'hffff, 3);
-			write_bus(16'h0200*voice, voice < 2 ? 'h808a : 'h8076, 3);
-			write_bus(16'h0200*voice + 2, voice < 2 ? 'h9480 : 'h6c80, 3);
+			write_bus(16'h0200*voice, voice < 2 ? 'h808a : 'h807a, 3);
+			write_bus(16'h0200*voice + 2, voice < 2 ? 'h9480 : 'h7480, 3);
 		end
 		write_bus('h0806, 'he000, 3);
 		write_bus('h0802, 'h0200, 2);
 		write_bus('h0801, 'hff02, 1);
-		sample(2240, -2240);
-		sample(4480, -4480);
+		sample(448, 448);
+		sample(896, 896);
 		read_bus('h0810, 16'h0001, 'hffff, 3);
 		read_bus('h0812, 0, 'hffff, 3);
 		cd_l = 32767;
 		cd_r = -32768;
 		#1;
-		if (mix_l !== 16'sh7fff || mix_r !== 16'sh8000) $fatal(1, "CD mix saturation");
+		if (mix_l !== 16'sh7fff || mix_r !== -16'sd31872) $fatal(1, "CD mix saturation");
 		cd_vol = 2;
 		cd_l = 100;
 		cd_r = -200;
 		#1;
-		if (mix_l !== 16'sd4530 || mix_r !== -16'sd4580) $fatal(1, "CD stereo gain");
-		write_bus('h0802, 0, 2);
-		sample(0, 0);
+		if (mix_l !== 16'sd946 || mix_r !== 16'sd796) $fatal(1, "CD stereo gain");
 		write_bus('h0801, 0, 1);
-		if (left !== 0 || right !== 0) $fatal(1, "mode 0 must mute");
+		sample(896, 896);
 
 		// One byte followed by a word exercises an odd FIFO write pointer.
 		write_bus('h0802, 'h0280, 3);
 		if (ipl_n !== 3'b111) $fatal(1, "FIFO clear raised IRQ");
-		read_bus('h0804, 'h0a00, 'hff00, 2);
+		read_bus('h0804, 0, 'hff00, 2);
 		write_bus('h0801, 'h0001, 1);
+		sample(896, 896);
 		write_bus('h0101, 'h0081, 1);
 		write_bus('h0100, 'h8283, 3);
 		write_bus('h0400, 'h7f7e, 3);
@@ -131,9 +130,17 @@ module tb_asc;
 		sample(448, -448);
 		sample(672, -672);
 		sample(672, -672);
+		write_bus('h0000, 'h9900, 2);
+		write_bus('h0802, 'h0080, 1);
+		sample(672, -672);
+		read_bus('h0804, 0, 'hff00, 2);
 
 		// Fill both FIFOs faster than playback to cross the full threshold,
 		// including a word that straddles the 512-byte RAM bank boundary.
+		write_bus('h0000, 'h8080, 3);
+		write_bus('h0000, 'h8000, 2);
+		write_bus('h0400, 'h8080, 3);
+		write_bus('h0400, 'h8000, 2);
 		for (integer n = 0; n < 520; n = n + 1) begin
 			write_bus('h0000, n == 254 ? 'h8485 : 'h8080, 3);
 			write_bus('h0400, n == 254 ? 'h7675 : 'h8080, 3);
@@ -159,6 +166,39 @@ module tb_asc;
 		scc_n = 1;
 		#1;
 		if (ipl_n !== 3'b110) $fatal(1, "SCC release must reveal VIA");
+
+		// Synchronize bursts to the sample clock so each 256-byte burst
+		// followed by a tick adds exactly 255 bytes to the left FIFO.
+		via_n = 1;
+		write_bus('h0802, 'h0080, 3);
+		sample(0, 0);
+		repeat (3) begin
+			repeat (128) write_bus('h0000, 'h8080, 3);
+			sample(0, 0);
+		end
+		repeat (129) write_bus('h0000, 'h8080, 3);
+		read_bus('h0804, 0, 'hff00, 2); // 1023 bytes
+		write_bus('h0000, 'h8000, 2); // 1024 bytes
+		if (ipl_n !== 3'b101) $fatal(1, "full FIFO must interrupt");
+		read_bus('h0804, 'h0200, 'hff00, 2);
+		write_bus('h0802, 'h0080, 1);
+		sample(0, 0);
+		repeat (2) begin
+			repeat (128) write_bus('h0000, 'h8080, 3);
+			sample(0, 0);
+		end
+		write_bus('h0000, 'h8080, 3);
+		write_bus('h0000, 'h8000, 2); // 513 bytes
+		read_bus('h0804, 0, 'hff00, 2);
+		sample(0, 0); // 513 to 512
+		if (ipl_n !== 3'b101) $fatal(1, "FIFO reaching 512 bytes must interrupt");
+		write_bus('h0000, 'h8000, 2);
+		read_bus('h0804, 'h0100, 'hff00, 2); // refilling leaves the flag latched
+		write_bus('h0804, 'h0400, 2);
+		write_bus('h0802, 'h0080, 1);
+		if (ipl_n !== 3'b101) $fatal(1, "FIFO clear erased a pending IRQ");
+		read_bus('h0804, 'h0400, 'hff00, 2);
+		if (ipl_n !== 3'b111) $fatal(1, "FIFO IRQ did not clear on acknowledgement");
 		$display("Portable ASC bus, wavetable, stereo FIFO, IPL and CD mix passed");
 		$finish;
 	end

@@ -113,8 +113,9 @@ module portableASC (
 		wire push_second = push && !uds_n && !lds_n && count < 1023;
 		wire [1:0] pushed = {1'b0, push} + {1'b0, push_second};
 		wire [10:0] after_push = count + {9'b0, pushed};
-		wire full_event = push && after_push >= 1023;
-		wire half_event = pop[ch] && count == 512 && !push;
+		// Latch a write reaching capacity or a drain reaching half capacity.
+		wire full_event = push && after_push == 1024;
+		wire half_event = pop[ch] && count == 513 && !push;
 
 		assign rd_ptr[ch] = read_ptr;
 		assign pop[ch] = sample_tick && fifo_mode && enabled && count != 0 && !fifo_reset;
@@ -142,9 +143,8 @@ module portableASC (
 			if (reset) begin
 				status <= 0;
 				pending_irq <= 0;
-			end
-			else if (fifo_clear) status <= status | 2'b10;
-			else begin
+			end else begin
+				// Clearing the FIFO resets its pointers and count only.
 				if (status_read) begin
 					status <= 0;
 					pending_irq <= 0;
@@ -153,12 +153,8 @@ module portableASC (
 					status <= cpuDataIn[8 + 2*ch +: 2];
 					if (|cpuDataIn[8 + 2*ch +: 2]) pending_irq <= 1;
 				end
-				if (push) begin
-					if (after_push >= 512) status[0] <= 0;
-					if (full_event) status[1] <= 1;
-					else if (after_push < 512) status[1] <= 0;
-				end
-				if (half_event) status <= 2'b01;
+				if (half_event) status[0] <= 1;
+				if (full_event) status[1] <= 1;
 				if (full_event || half_event) pending_irq <= 1;
 			end
 		end
@@ -227,49 +223,47 @@ module portableASC (
 	end
 	endgenerate
 
-	reg wave_sample, sample_stereo;
+	reg wave_sample, fifo_play, sample_stereo;
 	reg [1:0] fifo_sample, fifo_bank;
-	reg signed [7:0] left_fifo, right_fifo;
-	reg signed [9:0] left_pcm, right_pcm;
+	reg signed [7:0] left_pcm, right_pcm;
 	wire signed [9:0] wave_a = {{2{tap[0][7]}}, tap[0]} + {{2{tap[1][7]}}, tap[1]};
 	wire signed [9:0] wave_b = {{2{tap[2][7]}}, tap[2]} + {{2{tap[3][7]}}, tap[3]};
-	wire signed [9:0] wave_mono = (wave_a + wave_b) >>> 2;
-	wire signed [7:0] fifo_l = fifo_sample[0] ? (fifo_bank[0] ? tap[1] : tap[0]) : left_fifo;
-	wire signed [7:0] fifo_r = fifo_sample[1] ? (fifo_bank[1] ? tap[3] : tap[2]) : right_fifo;
+	wire signed [9:0] wave_sum = wave_a + wave_b;
+	wire signed [7:0] fifo_l = fifo_sample[0] ? (fifo_bank[0] ? tap[1] : tap[0]) : left_pcm;
+	wire signed [7:0] fifo_r = fifo_sample[1] ? (fifo_bank[1] ? tap[3] : tap[2]) : right_pcm;
 
 	always @(posedge clk) begin
-		if (reset || fifo_reset) begin
+		if (reset) begin
 			wave_sample <= 0;
+			fifo_play <= 0;
 			fifo_sample <= 0;
-			left_fifo <= 0;
-			right_fifo <= 0;
 			left_pcm <= 0;
 			right_pcm <= 0;
 		end else begin
 			wave_sample <= sample_tick && wave_mode;
+			fifo_play <= sample_tick && fifo_mode && !fifo_reset;
 			fifo_sample <= pop;
 			if (sample_tick) begin
 				sample_stereo <= stereo;
 				fifo_bank <= {rd_ptr[1][9], rd_ptr[0][9]};
 			end
 
+			// Wavetable mode mixes all four voices to both outputs. Off mode
+			// and a FIFO without a new sample hold the previous output.
 			if (wave_sample) begin
-				left_pcm <= sample_stereo ? wave_a >>> 1 : wave_mono;
-				right_pcm <= sample_stereo ? wave_b >>> 1 : wave_mono;
-			end
-			if (|fifo_sample) begin
-				left_fifo <= fifo_l;
-				right_fifo <= fifo_r;
-				left_pcm <= {{2{fifo_l[7]}}, fifo_l};
-				right_pcm <= sample_stereo ? {{2{fifo_r[7]}}, fifo_r} : {{2{fifo_l[7]}}, fifo_l};
+				left_pcm <= wave_sum[9:2];
+				right_pcm <= wave_sum[9:2];
+			end else if (fifo_play) begin
+				left_pcm <= fifo_l;
+				right_pcm <= sample_stereo ? fifo_r : fifo_l;
 			end
 		end
 	end
 
 	// Approximate the external Sony volume stage with a linear digital gain.
 	wire signed [3:0] gain = $signed({1'b0, volume[7:5]});
-	wire signed [13:0] scaled_l = left_pcm * gain;
-	wire signed [13:0] scaled_r = right_pcm * gain;
+	wire signed [11:0] scaled_l = left_pcm * gain;
+	wire signed [11:0] scaled_r = right_pcm * gain;
 	assign sample_l = {scaled_l[10:0], 5'b0};
 	assign sample_r = {scaled_r[10:0], 5'b0};
 endmodule
