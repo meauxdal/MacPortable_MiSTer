@@ -7,7 +7,8 @@ module tb_asc;
 	reg as_n = 1, uds_n = 1, lds_n = 1, rw = 1;
 	reg [23:0] addr = 0;
 	reg [15:0] data_in = 0;
-	wire asc_select;
+	wire asc_select, pds_select;
+	reg powerbook100 = 0, portable_backlit = 0;
 	wire [15:0] data_out;
 	wire [2:0] ipl_n;
 	wire signed [15:0] left, right, mix_l, mix_r;
@@ -16,12 +17,13 @@ module tb_asc;
 	reg via_n = 1, scc_n = 1;
 
 	addrDecoder decode(.address(addr), ._cpuAS(as_n), .memoryOverlayOn(1'b0),
-		.ramMB(4'd1), .selectASC(asc_select));
+		.ramMB(4'd1), .selectASC(asc_select), .selectPDSID(pds_select));
 	dataController_top dc (
-		.clk32(clk), .selectASC(asc_select), .ascAddr(addr[15:1]),
+		.clk32(clk), .selectASC(asc_select), .cpuAddrLow(addr[15:1]),
+		.powerbook100(powerbook100), .portableBacklit(portable_backlit),
 		.selectSWIM(1'b0), .selectVIA(1'b0), .selectSCC(1'b0),
 		.interruptSwitch(1'b0),
-		.selectSCSI(1'b0), .selectVRAM(1'b0), .selectPDSID(1'b0), .selectNone(1'b0),
+		.selectSCSI(1'b0), .selectVRAM(1'b0), .selectPDSID(pds_select), .selectNone(1'b0),
 		.cpuDataIn(data_in), .cpuDataOut(data_out), ._cpuIPL(ipl_n), ._cpuRW(rw),
 		._cpuUDS(uds_n), ._cpuLDS(lds_n), .asc_l(left), .asc_r(right)
 	);
@@ -42,15 +44,16 @@ module tb_asc;
 		{uds_n, lds_n} = 2'b11;
 	endtask
 
-	task automatic read_bus(input [15:0] offset, expected, mask, input [1:0] lanes);
+	task automatic read_bus(input [15:0] offset, expected, mask, input [1:0] lanes,
+		input [7:0] page = 8'hFB);
 		@(negedge clk);
-		addr = {8'hfb, offset};
+		addr = {page, offset};
 		as_n = 0;
 		rw = 1;
 		{uds_n, lds_n} = ~lanes;
 		repeat (3) @(negedge clk);
 		if ((data_out & mask) !== expected)
-			$fatal(1, "read %h = %h, expected %h masked by %h", offset, data_out, expected, mask);
+			$fatal(1, "read %h = %h, expected %h masked by %h", addr, data_out, expected, mask);
 		as_n = 1;
 		{uds_n, lds_n} = 2'b11;
 	endtask
@@ -70,6 +73,15 @@ module tb_asc;
 		force dc.pmuSoundOff = 1'b0;
 		repeat (2) @(negedge clk);
 		reset = 0;
+		read_bus('h0200, 'he1ff, 'hffff, 3, 'hfc);
+		portable_backlit = 1;
+		read_bus('h0200, 'ha500, 'hff00, 2, 'hfc);
+		read_bus('h0201, 'h00ff, 'h00ff, 1, 'hfc);
+		read_bus('h0202, 'hffff, 'hffff, 3, 'hfc);
+		read_bus('h0000, 'hffff, 'hffff, 3, 'hfc);
+		powerbook100 = 1;
+		read_bus('h0200, 'hffff, 'hffff, 3, 'hfc);
+		$display("Portable LCD ID and PDS byte lanes passed");
 		read_bus('h0800, 0, 'hffff, 3);
 		read_bus('h1800, 'hffff, 'hffff, 3);
 		write_bus('h0000, 'h1234, 3);

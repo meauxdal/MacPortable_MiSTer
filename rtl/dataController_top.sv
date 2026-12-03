@@ -51,8 +51,10 @@ module dataController_top(
 	input selectVRAM,
 	input [15:0] vramDataOut,
 	input selectASC,
-	input [15:1] ascAddr,
+	input [15:1] cpuAddrLow,
 	input selectPDSID,
+	input powerbook100,
+	input portableBacklit,
 	input selectNone,
 	input _cpuVMA,
 	
@@ -157,7 +159,7 @@ module dataController_top(
 	assign asc_r = pmuSoundOff ? 16'sd0 : ascR;
 	portableASC asc (
 		.clk(clk32), .reset(!_cpuReset), .selectASC(selectASC),
-		.cpuAddr(ascAddr), .cpuDataIn(cpuDataIn), .cpuDataOut(ascDataOut),
+		.cpuAddr(cpuAddrLow), .cpuDataIn(cpuDataIn), .cpuDataOut(ascDataOut),
 		.cpuRW(_cpuRW), .uds_n(_cpuUDS), .lds_n(_cpuLDS),
 		.irq(ascIrq), .sample_l(ascL), .sample_r(ascR)
 	);
@@ -182,7 +184,10 @@ module dataController_top(
 							  selectSCSI ? { scsiDataOut, 8'hEF } :
 							  selectVRAM ? vramDataOut :
 							  selectASC ? ascDataOut :
-							  // no PDS RAM card: the ID reads all ones (MAME config_r);
+						  // Portable 1.3 probes the even byte at $FC0200.
+						  (selectPDSID && !powerbook100 && !_cpuUDS && cpuAddrLow == 15'h0100) ?
+						      {portableBacklit ? 8'hA5 : 8'hE1, 8'hFF} :
+						  // no PDS RAM card: the ID reads all ones (MAME config_r);
 							  // empty space reads high, so the $F80000 diagnostic probe
 							  // never sees its $55AAAA55 signature
 							  (selectPDSID || selectNone) ? 16'hFFFF :

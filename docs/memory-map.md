@@ -27,6 +27,8 @@ Address decode lives inside the CPU GLU (V10D, sh 5). It sees A1-A4, A9, A15-A23
 | `$FE0000` | Delay access | ROM: `tst.w $FE0000` in about a dozen I/O and interrupt paths | Used as a timed dummy access between I/O accesses. Probably the GLU's DELAY_CS (sh 5, also routed to the RAM and PDS connectors). MAME treats it as a no-op. |
 | `$FFFFF0-$FFFFFF` | Interrupt acknowledge | MAME | Autovectored interrupts. |
 
+The Portable 1.3 control panel reads the even byte at `$FC0200` to determine whether to load its Backlight driver. The core returns `$E1` for the original Portable and uses `$A5` for the backlit revision. The control panel also accepts `$A3` and `$AD` as backlit IDs. The PowerBook 100 and the rest of the PDS range retain the existing read behavior. See David Cook's *Portable and PowerBook 100 Technical Note* in RetroDocs.
+
 ## Video RAM and scanout
 
 The FPGA uses two byte lanes in on-chip video RAM. On the 68000 bus, UDS selects the high byte at the even address and LDS selects the low byte at the odd address. Scanout reads the first 16,000 words in order, 40 per row and MSB first.

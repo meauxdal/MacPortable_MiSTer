@@ -9,10 +9,12 @@ Put these files in `/media/fat/games/MacPortable`:
 | File | ROM | Size | MD5 |
 | --- | --- | --- | --- |
 | `boot0.rom` | Macintosh Portable, ROM `96CA3846` | 256 KB | `29cbf05694b611b9d340dceabc91600a` |
-| `boot1.rom` | Macintosh Portable (backlit) / PowerBook 100, ROM `96645F9C` | 256 KB | `dd390f7c86a730caac46fd522f8b2665` |
+| `boot1.rom` | PowerBook 100, ROM `96645F9C` | 256 KB | `dd390f7c86a730caac46fd522f8b2665` |
 | `boot2.rom` | Power Manager (PMU) firmware, Portable / PowerBook 100 | 6 KB | `984fdc07ffdeeddd444ac3e8560835a3` |
 
 `boot2.rom` is always needed. Of the other two, you only need the one for the model picked in the OSD (Model: Portable uses `boot0.rom`, PowerBook 100 uses `boot1.rom`).
+
+Both Macintosh Portable LCD revisions use `boot0.rom`. Set **Portable LCD** to **Backlit** for the M5126 and reset to apply it. The setting changes the model ID read by the Portable control panel.
 
 ## Use
 

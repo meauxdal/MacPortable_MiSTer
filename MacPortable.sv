@@ -91,12 +91,14 @@ localparam CONF_STR = {
 	// match MacLC.sv's.
 	"SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	"-;",
-	// Model, CPU and Memory are sampled at reset; Speed applies live.
+	// Model, Portable LCD, CPU and Memory are sampled at reset.
+	// Speed applies live.
 	// Model picks the Mac ROM: v1 (boot0.rom, Portable M5120 and backlit
 	// M5126) or v2 (boot1.rom, the PowerBook 100's patched ROM). Memory is
 	// the 1 MB on the board plus an expansion card, up to 9 MB (MAME offers
 	// all but 3 MB); bits 1-4, where the Plus model list was.
 	"OJ,Model,Portable,PowerBook 100;",
+	"H4OU,Portable LCD,Original,Backlit;",
 	"ODE,CPU,68000,68010,68020;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
 	"O5,Speed,16MHz,8MHz;",
@@ -196,6 +198,7 @@ pll pll
 );
 
 reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
+reg       status_backlit;
 reg [3:0] status_mem;    // Memory index: ramMB - 1
 reg [1:0] status_cpu;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
@@ -213,6 +216,7 @@ always @(posedge clk_sys) begin
 			rst_cnt    <= rst_cnt - 1'd1;
 			status_mem <= status[4:1];
 			status_model <= status[19];
+			status_backlit <= status[30];
 			status_cpu <= status[14:13];
 		end
 		else begin
@@ -738,16 +742,18 @@ always @(posedge clk_sys) begin
 end
 
 // Bit set = item unavailable, which is what uppercase D reads as.
-// Model, CPU and Memory wait for reset; bit 2 shows "Changes pending" until
-// the reset latches them, or loads a PRAM image mounted from the OSD.
+// Bit 2 shows "Changes pending" until reset latches the hardware settings
+// or loads a PRAM image mounted from the OSD.
 // Speed, CD and the other options apply live.
 wire osd_pending = (status[19]    != status_model) |
+                   (!status[19] && (status[30] != status_backlit)) |
                    (status[14:13] != status_cpu)   |
                    (status[4:1]   != status_mem)   |
                    pram_mount_deferred;
 
+// Bit 4 hides the Portable LCD choice for the PowerBook 100.
 // Bit 3 keeps the existing Floppy Write Protect menu state.
-assign status_menumask = {12'd0, 1'b1, osd_pending, 2'b00};
+assign status_menumask = {11'd0, status[19], 1'b1, osd_pending, 2'b00};
 			  
 //
 // Serial Ports
@@ -1099,8 +1105,10 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.selectVRAM(selectVRAM),
 	.vramDataOut(vramDataOut),
 	.selectASC(selectASC),
-	.ascAddr(cpuAddr[15:1]),
+	.cpuAddrLow(cpuAddr[15:1]),
 	.selectPDSID(selectPDSID),
+	.powerbook100(status_model),
+	.portableBacklit(status_backlit),
 	.selectNone(selectNone),
 	.memoryDataOut(memoryDataOut),
 	.memoryDataIn(sdram_out),
