@@ -7,9 +7,10 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
-## Next build (56bad80 and later): external drive removed
+## Internal floppy disconnect test (reported 2026-12-04)
 
-56bad80 builds with `EXT_DRIVE(0)` and no Floppy 2 OSD slot, as the user asked; `portable_floppy`'s own default is also 0. The external drive stays off for all of development, as a confounder of the startup symptoms, until the user explicitly says to bring it back (planned for the very end). Not yet built or tested. Watch whether the unreadable-disk dialogs change.
+- The user reports that booting from SCSI with the internal floppy disconnected cleared the recurring dialog: “um, that worked immediately. so, now we can actually test the machine.”
+- The external floppy mechanism has been disabled in source since `56bad80`. The diagnostic setting was added in `eaff1ec`. The report gives no exact RBF tag or result with **Internal floppy** set to **Connected** on the same build.
 
 ## A10 (0f64473, VIA PB4 drive select), 2026-12-01
 

@@ -39,7 +39,7 @@ module adb_bus
 
 	input  wire [10:0] ps2_key,
 	input  wire [24:0] ps2_mouse,
-	input  wire  [4:0] mouseDiv,     // OSD Mouse Speed, host counts per Plus count
+	input  wire  [5:0] mouseDivQuarters, // OSD divisor in quarters
 
 	output reg         capslock = 1'b0,
 	output wire        anykey
@@ -103,7 +103,7 @@ module adb_bus
 	reg [127:0] held = 128'd0;
 	assign anykey = |held;
 
-	// mouse: queued deltas (x5 host counts) drained into 7-bit ADB counts
+	// mouse: queued deltas drained into 7-bit ADB counts
 	reg  [6:0] mouse_x, mouse_y;
 	reg        btn_rep;              // button state last reported
 	wire       mouse_button = ps2_mouse[0];
@@ -366,7 +366,8 @@ module adb_bus
 	// mouse
 	//
 	// ADB mouse is 100 cpi vs the Plus's 180: one ADB count = 9*div/5 host
-	// counts. Host deltas x5 queue per axis and drain into mouse_x/y,
+	// counts. In units of 1/20 host count, a guest count costs 9*divQuarters.
+	// Host deltas queue per axis and drain into mouse_x/y,
 	// except while a Talk register 0 is on its way out.
 
 	reg mstb = 1'b0;
@@ -374,11 +375,11 @@ module adb_bus
 	wire [8:0] ps2_x = {ps2_mouse[4], ps2_mouse[15:8]};
 	wire [8:0] ps2_y = {ps2_mouse[5], ps2_mouse[23:16]};
 
-	wire  [4:0] divq = (mouseDiv == 0) ? 5'd1 : mouseDiv;
-	wire signed [15:0] unit = {7'd0, divq, 3'd0} + divq;
-	wire signed [15:0] add_x = mouse_strobe ? ({{7{ps2_x[8]}}, ps2_x} * 16'sd5) : 16'sd0;
-	wire signed [15:0] add_y = mouse_strobe ? -({{7{ps2_y[8]}}, ps2_y} * 16'sd5) : 16'sd0;
-	reg  signed [15:0] bx, by;
+	wire [5:0] divq = (mouseDivQuarters == 0) ? 6'd4 : mouseDivQuarters;
+	wire signed [17:0] unit = $signed({12'd0, divq}) * 18'sd9;
+	wire signed [17:0] add_x = mouse_strobe ? $signed(ps2_x) * 18'sd20 : 18'sd0;
+	wire signed [17:0] add_y = mouse_strobe ? -($signed(ps2_y) * 18'sd20) : 18'sd0;
+	reg  signed [17:0] bx, by;
 
 	wire mouse_busy = tgt_mouse && tgt_reg == 2'd0 &&
 	                  (state == S_STOP_LOW || state == S_TALK_WAIT ||
@@ -389,16 +390,16 @@ module adb_bus
 	wire y_dn = !mouse_busy && by <= -unit && mouse_y != 7'h40;
 
 	// saturate so a Mac that stops polling cannot wrap the backlog
-	function signed [15:0] sat(input signed [16:0] v);
-		sat = (v > 17'sd16383) ? 16'sd16383 :
-		      (v < -17'sd16383) ? -16'sd16383 : v[15:0];
+	function signed [17:0] sat(input signed [18:0] v);
+		sat = (v > 19'sd65532) ? 18'sd65532 :
+		      (v < -19'sd65532) ? -18'sd65532 : v[17:0];
 	endfunction
 
 	always @(posedge clk) begin
 		mstb <= ps2_mouse[24];
 
-		bx <= sat(bx + add_x - (x_up ? unit : 16'sd0) + (x_dn ? unit : 16'sd0));
-		by <= sat(by + add_y - (y_up ? unit : 16'sd0) + (y_dn ? unit : 16'sd0));
+		bx <= sat(bx + add_x - (x_up ? unit : 18'sd0) + (x_dn ? unit : 18'sd0));
+		by <= sat(by + add_y - (y_up ? unit : 18'sd0) + (y_dn ? unit : 18'sd0));
 		if (x_up) mouse_x <= mouse_x + 1'd1;
 		if (x_dn) mouse_x <= mouse_x - 1'd1;
 		if (y_up) mouse_y <= mouse_y + 1'd1;
@@ -423,8 +424,8 @@ module adb_bus
 		if (reset || dev_reset || mouse_flush) begin
 			mouse_x <= 7'd0;
 			mouse_y <= 7'd0;
-			bx      <= 16'sd0;
-			by      <= 16'sd0;
+			bx      <= 18'sd0;
+			by      <= 18'sd0;
 			btn_rep <= mouse_button;
 		end
 

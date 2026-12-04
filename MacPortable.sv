@@ -133,9 +133,8 @@ localparam CONF_STR = {
 	"P2-;",
 	"P2OV,Internal floppy,Connected,Disconnected;",
 	"P2-;",
-	// host mouse counts per Mac count: the Plus counts 180/inch, so cpi/180
-	// is pixel-exact
-	"P2OMP,Mouse Speed,8,1,2,3,4,5,6,7,9,10,11,12,13,14,15,16;",
+	// Start at the default, cycle through the slow end, then wrap to fastest.
+	"P2O[35:32],Mouse Speed Divisor,8,9,10,11,12,1/4,1/2,3/4,1,2,3,4,5,6,7;",
 	"P2-;",
 	// bit 17, not the freed bit 6: a saved "Floppy Write On" left bit 6 set
 	"P2OH,Swap Alt/Win keys,No,Yes;",
@@ -149,8 +148,7 @@ localparam CONF_STR = {
 	"h2-,Changes pending;",
 	"R0,Apply and reset;",
 
-	// Menu pages only regroup the items; every status bit is unchanged, so
-	// saved settings carry over without a config version bump.
+	// The new mouse field starts at 8 without changing other saved settings.
 	"v,1;", // [optional] config version 0-99.
 	        // If CONF_STR options are changed in incompatible way, then change version number too,
 			// so all options will get default values on first start.
@@ -160,26 +158,25 @@ localparam CONF_STR = {
 // 16 MHz, the Portable's own clock, is index 0 so it is the default
 wire status_turbo = ~status[5];
 
-// OSD Mouse Speed index -> host counts per Mac count
-reg [4:0] mouse_div;
+// OSD divisor in quarters. The ADB path applies the 100/180 ratio.
+reg [5:0] mouse_div_quarters;
 always @(*) begin
-	case (status[25:22])
-		4'd0:  mouse_div = 5'd8;   // default: pixel-exact for a ~1440 cpi mouse
-		4'd1:  mouse_div = 5'd1;
-		4'd2:  mouse_div = 5'd2;
-		4'd3:  mouse_div = 5'd3;
-		4'd4:  mouse_div = 5'd4;
-		4'd5:  mouse_div = 5'd5;
-		4'd6:  mouse_div = 5'd6;
-		4'd7:  mouse_div = 5'd7;
-		4'd8:  mouse_div = 5'd9;
-		4'd9:  mouse_div = 5'd10;
-		4'd10: mouse_div = 5'd11;
-		4'd11: mouse_div = 5'd12;
-		4'd12: mouse_div = 5'd13;
-		4'd13: mouse_div = 5'd14;
-		4'd14: mouse_div = 5'd15;
-		4'd15: mouse_div = 5'd16;
+	case (status[35:32])
+		4'd1: mouse_div_quarters = 6'd36;
+		4'd2: mouse_div_quarters = 6'd40;
+		4'd3: mouse_div_quarters = 6'd44;
+		4'd4: mouse_div_quarters = 6'd48;
+		4'd5: mouse_div_quarters = 6'd1;
+		4'd6: mouse_div_quarters = 6'd2;
+		4'd7: mouse_div_quarters = 6'd3;
+		4'd8: mouse_div_quarters = 6'd4;
+		4'd9: mouse_div_quarters = 6'd8;
+		4'd10: mouse_div_quarters = 6'd12;
+		4'd11: mouse_div_quarters = 6'd16;
+		4'd12: mouse_div_quarters = 6'd20;
+		4'd13: mouse_div_quarters = 6'd24;
+		4'd14: mouse_div_quarters = 6'd28;
+		default: mouse_div_quarters = 6'd32;
 	endcase
 end
 
@@ -253,7 +250,7 @@ localparam SCSI_CD_DEV = 2;
 localparam VDNUM = 7;
 
 // the status register is controlled by the on screen display (OSD)
-wire [31:0] status;
+wire [127:0] status;
 wire  [1:0] buttons;
 wire [31:0] sd_lba[VDNUM];
 wire  [VDNUM-1:0] sd_rd;
@@ -1117,7 +1114,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.ps2_key(ps2_key_mac),
 	.capslock(capslock),
 	.ps2_mouse(ps2_mouse),
-	.mouseDiv(mouse_div),
+	.mouseDivQuarters(mouse_div_quarters),
 	// serial uart
 	.serialIn(serialIn),
 	.serialOut(serialOut),

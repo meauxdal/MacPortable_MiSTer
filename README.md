@@ -1,6 +1,6 @@
 # Macintosh Portable for [MiSTer](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
 
-A work-in-progress core for the Apple Macintosh Portable (1989), its backlit revision and the PowerBook 100, based on MacPlus_MiSTer. It runs the real Mac ROM and the real Power Manager firmware. It is not yet expected to boot to a desktop.
+A work-in-progress core for the Apple Macintosh Portable (1989), its backlit revision and the PowerBook 100, based on MacPlus_MiSTer. It runs the real Mac ROM and the real Power Manager firmware. The Portable can boot to the System 7.5 Finder from SCSI with the internal floppy disconnected in the OSD.
 
 ## ROMs
 
@@ -19,5 +19,7 @@ Both Macintosh Portable LCD revisions use `boot0.rom`. Set **Portable LCD** to *
 ## Use
 
 The Portable has no power switch: after loading the core, press a key to turn it on. To skip that, set OSD "Power on" to Automatic.
+
+**Advanced → Mouse Speed Divisor** applies immediately. Smaller numbers move the pointer farther. The default is **8**, and the full range is **1/4** (fastest) through **12** (slowest).
 
 Development notes are in [docs/development.md](docs/development.md).

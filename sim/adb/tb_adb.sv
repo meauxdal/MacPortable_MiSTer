@@ -15,6 +15,7 @@ module tb_adb;
 	wire        bus = host_n & dev_n;
 	reg  [10:0] ps2_key = 0;
 	reg  [24:0] ps2_mouse = 0;
+	reg  [5:0] mouse_div_quarters = 6'd4;
 	wire        capslock, anykey;
 
 	adb_bus dut
@@ -25,7 +26,7 @@ module tb_adb;
 		.dev_n     ( dev_n ),
 		.ps2_key   ( ps2_key ),
 		.ps2_mouse ( ps2_mouse ),
-		.mouseDiv  ( 5'd1 ),
+		.mouseDivQuarters ( mouse_div_quarters ),
 		.capslock  ( capslock ),
 		.anykey    ( anykey )
 	);
@@ -137,6 +138,20 @@ module tb_adb;
 		end
 	endtask
 
+	task check_mouse_scale(input [5:0] div_quarters);
+		reg [6:0] counts;
+		begin
+			command(8'h31); // Flush the mouse, including its fractional remainder.
+			mouse_div_quarters = div_quarters;
+			mouse_move(-9'sd27, -9'sd27, 1'b0);
+			#10000;
+			talk(8'h3C);
+			counts = 60 / div_quarters;
+			$display("Mouse divisor %0d/4", div_quarters);
+			check("signed ADB X and Y motion", replied && reply == {1'b1, counts, 1'b1, -counts});
+		end
+	endtask
+
 	initial begin
 		#2000 reset = 0;
 		#100000;
@@ -176,6 +191,23 @@ module tb_adb;
 		talk(8'h3C);
 		check("mouse button down $0080", replied && reply == 16'h0080);
 
+		check_mouse_scale(6'd1);
+		check_mouse_scale(6'd2);
+		check_mouse_scale(6'd3);
+		for (int divisor = 1; divisor <= 12; divisor++)
+			check_mouse_scale(6'(4 * divisor));
+
+		command(8'h31);
+		mouse_div_quarters = 6'd3;
+		mouse_move(9'sd1, 9'sd1, 1'b0);
+		#10000;
+		talk(8'h3C);
+		check("3/4 divisor retains sub-count input", !replied);
+		mouse_move(9'sd1, 9'sd1, 1'b0);
+		#10000;
+		talk(8'h3C);
+		check("3/4 divisor reports accumulated motion", replied && reply == 16'hFF81);
+
 		command(8'h2B);   // keyboard Listen R3: move to address 5
 		listen_data(16'h65FE);
 		talk(8'h5F);
@@ -200,6 +232,7 @@ module tb_adb;
 		check("SendReset: keyboard back at 2", replied && reply == 16'h6202);
 
 		$display("%0d errors", errors);
+		if (errors) $fatal(1, "ADB regression failed");
 		$finish;
 	end
 endmodule

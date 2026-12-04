@@ -36,7 +36,7 @@ module hps_io #(
 	inout      [45:0] HPS_BUS,
 
 	output      [1:0] buttons,
-	output reg [31:0] status,
+	output reg [127:0] status,
 	input      [15:0] status_menumask,
 
 	input      [31:0] sd_lba[VDNUM],
@@ -78,7 +78,7 @@ module hps_io #(
 	integer model;
 	initial begin
 		// default: Power on Automatic (bit 21); override with +status=<hex>
-		if (!$value$plusargs("status=%h", status)) status = 32'h0020_0000;
+	if (!$value$plusargs("status=%h", status)) status = 128'h0020_0000;
 		model = status[19];
 		$readmemh("boot0.hex", mac_rom);
 		$readmemh("boot2.hex", pmu_rom);
