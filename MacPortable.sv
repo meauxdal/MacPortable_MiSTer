@@ -91,7 +91,7 @@ localparam CONF_STR = {
 	// match MacLC.sv's.
 	"SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	"-;",
-	// Model, Portable LCD, CPU and Memory are sampled at reset.
+	// Model, Portable LCD, CPU, Memory and Internal floppy are sampled at reset.
 	// Speed applies live.
 	// Model picks the Mac ROM: v1 (boot0.rom, Portable M5120 and backlit
 	// M5126) or v2 (boot1.rom, the PowerBook 100's patched ROM). Memory is
@@ -130,6 +130,8 @@ localparam CONF_STR = {
 	// index 0 = Full: `status` defaults to zero. Independent of the Mac's own
 	// volume, as the drive's knob was
 	"P2OFG,CD Volume,Full,3/4,1/2,Off;",
+	"P2-;",
+	"P2OV,Internal floppy,Connected,Disconnected;",
 	"P2-;",
 	// host mouse counts per Mac count: the Plus counts 180/inch, so cpi/180
 	// is pixel-exact
@@ -199,6 +201,7 @@ pll pll
 
 reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
 reg       status_backlit;
+reg       status_floppy_disconnected;
 reg [3:0] status_mem;    // Memory index: ramMB - 1
 reg [1:0] status_cpu;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
@@ -217,6 +220,7 @@ always @(posedge clk_sys) begin
 			status_mem <= status[4:1];
 			status_model <= status[19];
 			status_backlit <= status[30];
+			status_floppy_disconnected <= status[31];
 			status_cpu <= status[14:13];
 		end
 		else begin
@@ -746,6 +750,7 @@ end
 // or loads a PRAM image mounted from the OSD.
 // Speed, CD and the other options apply live.
 wire osd_pending = (status[19]    != status_model) |
+                   (status[31]   != status_floppy_disconnected) |
                    (!status[19] && (status[30] != status_backlit)) |
                    (status[14:13] != status_cpu)   |
                    (status[4:1]   != status_mem)   |
@@ -1183,6 +1188,7 @@ portable_floppy #(.EXT_DRIVE(0)) flp
 	.bus_ready(swimReady),
 	.hdsel(flp_hdsel),
 	.drvsel(flp_drvsel),
+	.disconnect_internal(status_floppy_disconnected),
 
 	.img_mounted(img_mounted[3:2]),
 	.img_size(img_size),

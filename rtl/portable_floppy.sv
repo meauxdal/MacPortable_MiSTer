@@ -57,6 +57,7 @@ module portable_floppy #(
 	output        bus_ready,      // register access completed on C16M
 	input         hdsel,          // VIA PB5: the drives' SEL
 	input         drvsel,         // VIA PB4: 0 internal drive, 1 external
+	input         disconnect_internal,
 
 	// hps_io block devices: [0] internal drive, [1] external
 	input   [1:0] img_mounted,
@@ -159,9 +160,10 @@ module portable_floppy #(
 	wire        flp2_sd_wr;
 	wire        flp2_wr_busy;
 
+	// Holding /ENBL high leaves SENSE pulled up, as at an empty connector.
 	se30_fdhd fdhd_int (
 		.clk(clk), .c16_en(c16_en), .reset_n(reset_n),
-		.enbl_n(enbl1_n | drvsel), .ph(swim_ph_pin), .sel(hdsel),
+		.enbl_n(enbl1_n | drvsel | disconnect_internal), .ph(swim_ph_pin), .sel(hdsel),
 		.sense(fdhd_sense), .disk_in(disk_in), .eject(disk_eject),
 		.cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid), .trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
 		.hd(img_hd), .wprot(flp_readonly), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
