@@ -7,6 +7,11 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## Snow reference test (reported 2026-12-04)
+
+- With the original Macintosh Portable ROM, the user ran System 6.0.4 from 800K floppies and successfully inserted and formatted a floppy in Snow. No floppy issues were reported during this test.
+- The executable version and a matching Snow boot from System 7.5 SCSI with an empty internal drive are unverified.
+
 ## Internal floppy disconnect test (reported 2026-12-04)
 
 - The user reports that booting from SCSI with the internal floppy disconnected cleared the recurring dialog: “um, that worked immediately. so, now we can actually test the machine.”
