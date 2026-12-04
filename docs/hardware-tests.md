@@ -10,7 +10,8 @@ The user runs the same two tests every time unless noted:
 ## Internal floppy disconnect test (reported 2026-12-04)
 
 - The user reports that booting from SCSI with the internal floppy disconnected cleared the recurring dialog: “um, that worked immediately. so, now we can actually test the machine.”
-- The external floppy mechanism has been disabled in source since `56bad80`. The diagnostic setting was added in `eaff1ec`. The report gives no exact RBF tag or result with **Internal floppy** set to **Connected** on the same build.
+- The user also confirmed the connected result: “we know for sure the floppy, when connected, does the phantom disk issue.”
+- The external floppy mechanism has been disabled in source since `56bad80`. The diagnostic setting was added in `eaff1ec`. The exact RBF tag was unspecified.
 
 ## A10 (0f64473, VIA PB4 drive select), 2026-12-01
 
