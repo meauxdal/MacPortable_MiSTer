@@ -165,6 +165,10 @@ module fx68k(
 	input IPL0n, input IPL1n, input IPL2n,
 	input [15:0] iEdb, output [15:0] oEdb,
 	output [23:1] eab
+`ifdef PORTABLE_FLOPPY_TRACE
+	, output [31:0] trace_d0
+	, output trace_disk_event
+`endif
 	);
 	
 	// wire clock = Clks.clk;
@@ -365,7 +369,16 @@ module fx68k(
 	excUnit excUnit( .Clks, .Nanod, .Irdecod, .enT1, .enT2, .enT3, .enT4,
 		.Ird, .ftu, .iEdb, .pswS,
 		.prenEmpty, .au05z, .dcr4, .ze, .AblOut( Abl), .eab, .aob0, .Irc, .oEdb,
-		.alue, .ccr);
+		.alue, .ccr
+`ifdef PORTABLE_FLOPPY_TRACE
+		, .trace_d0, .trace_a0
+`endif
+	);
+
+`ifdef PORTABLE_FLOPPY_TRACE
+	wire [31:0] trace_a0;
+	assign trace_disk_event = (tvn == 4'd10) && (Ir == 16'hA02F) && (trace_a0 == 32'd7);
+`endif
 
 	nDecoder3 nDecoder( .Clks, .Nanod, .Irdecod, .enT2, .enT4, .microLatch, .nanoLatch);
 	
@@ -1175,7 +1188,11 @@ module excUnit( input s_clks Clks,
 	output [15:0] AblOut,
 	output logic [15:0] Irc,
 	output logic [15:0] oEdb,
-	output logic [23:1] eab);
+	output logic [23:1] eab
+`ifdef PORTABLE_FLOPPY_TRACE
+	, output [31:0] trace_d0, trace_a0
+`endif
+);
 
 localparam REG_USP = 15;
 localparam REG_SSP = 16;
@@ -1184,6 +1201,11 @@ localparam REG_DT = 17;
 	// Register file
 	reg [15:0] regs68L[ 18];
 	reg [15:0] regs68H[ 18];
+
+`ifdef PORTABLE_FLOPPY_TRACE
+	assign trace_d0 = {regs68H[0], regs68L[0]};
+	assign trace_a0 = {regs68H[8], regs68L[8]};
+`endif
 
 // synthesis translate off
 	/*

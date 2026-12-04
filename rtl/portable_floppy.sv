@@ -90,6 +90,10 @@ module portable_floppy #(
 
 	output  [1:0] motor,          // {ext, int}: the spindle runs
 	output        busy            // an image loading or being written back
+`ifdef PORTABLE_FLOPPY_TRACE
+	, output [15:0] trace_drive
+	, output        trace_cstin_read
+`endif
 );
 
 	// ------------------------------------------------------------ the bus
@@ -119,6 +123,15 @@ module portable_floppy #(
 	wire  [3:0] swim_ph_pin = (swim_ph_oe & swim_ph) | ~swim_ph_oe;
 	wire        swim_sense  = fdhd_sense & fdhd2_sense;
 	wire [15:0] fdhd_dbg, fdhd2_dbg;
+`ifdef PORTABLE_FLOPPY_TRACE
+	wire [47:0] swim_trace;
+	wire trace_ism = swim_trace[47];
+	assign trace_drive = {trace_ism, drvsel, hdsel, swim_ph_pin,
+		                 enbl1_n, enbl2_n, fdhd_sense, swim_sense, disk_in,
+		                 disk_eject, flp_loading, disconnect_internal, 1'b0};
+	assign trace_cstin_read = {hdsel, swim_ph_pin[2:0]} == 4'h8 &&
+		(trace_ism ? cpuAddrRegHi == 4'hF : !swim_trace[46] && swim_trace[45]);
+`endif
 
 	se30_swim swim (
 		.clk(clk), .c16_en(c16_en), .reset_n(mac_reset_n),
@@ -126,7 +139,12 @@ module portable_floppy #(
 		.ph_out(swim_ph), .ph_oe(swim_ph_oe), .ph_in(swim_ph_pin),
 		.enbl1_n(enbl1_n), .enbl2_n(enbl2_n), .sense(swim_sense),
 		.wrdata(swim_wrdata), .wrreq_n(swim_wrreq_n), .hdsel(),
-		.dbg(), .dbg_vread());
+`ifdef PORTABLE_FLOPPY_TRACE
+		.dbg(swim_trace),
+`else
+		.dbg(),
+`endif
+		.dbg_vread());
 
 	// the internal drive's chain
 	wire        disk_in, img_ds, img_800k, img_tags, img_mfm, img_hd, flp_readonly, flp_loading, disk_eject;

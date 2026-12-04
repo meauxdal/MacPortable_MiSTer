@@ -775,7 +775,11 @@ assign UART_DTR = UART_DSR;
 
 //assign serialIn = ~status[10] ? 0 : UART_RXD;
 assign serialIn =  UART_RXD;
+`ifdef PORTABLE_FLOPPY_TRACE
+assign UART_TXD = floppy_trace_tx;
+`else
 assign UART_TXD = serialOut;
+`endif
 //assign UART_RTS = UART_CTS;
 assign UART_RTS = serialRTS ;
 assign UART_DTR = UART_DSR;
@@ -909,6 +913,13 @@ wire [15:0] fx68_dout;
 wire [23:1] fx68_a;
 wire        fx68_reset_n;
 
+`ifdef PORTABLE_FLOPPY_TRACE
+wire [31:0] floppy_trace_d0;
+wire        floppy_trace_event, floppy_trace_tx;
+wire [15:0] floppy_trace_drive;
+wire        floppy_trace_cstin;
+`endif
+
 fx68k fx68k (
 	.clk        ( clk_sys ),
 	.extReset   ( !_cpuReset ),
@@ -943,6 +954,9 @@ fx68k fx68k (
 	.iEdb       ( dataControllerDataOut ),
 	.oEdb       ( fx68_dout ),
 	.eab        ( fx68_a )
+`ifdef PORTABLE_FLOPPY_TRACE
+	, .trace_d0(floppy_trace_d0), .trace_disk_event(floppy_trace_event)
+`endif
 );
 
 wire        tg68_rw;
@@ -1216,7 +1230,21 @@ portable_floppy #(.EXT_DRIVE(0)) flp
 
 	.motor(flp_motor),
 	.busy(flp_busy)
+`ifdef PORTABLE_FLOPPY_TRACE
+	, .trace_drive(floppy_trace_drive), .trace_cstin_read(floppy_trace_cstin)
+`endif
 );
+
+`ifdef PORTABLE_FLOPPY_TRACE
+portable_floppy_trace floppy_trace (
+	.clk(clk_sys), .reset(!pll_locked), .cpu_running(_cpuReset && is68000),
+	.bus_ack(!_cpuDTACK), .cpu_read(_cpuRW), .cpu_fc(cpuFC),
+	.cpu_addr({cpuAddr[23:1], 1'b0}), .cpu_data(dataControllerDataOut),
+	.swim_read(swimReady && _cpuRW), .cstin_read(floppy_trace_cstin),
+	.drive(floppy_trace_drive), .trap(floppy_trace_event), .d0(floppy_trace_d0),
+	.mount(img_mounted), .image_size(img_size[31:0]), .tx(floppy_trace_tx)
+);
+`endif
 
 // word written into SDRAM when dskLoadWrEn is high (held for the grant)
 wire [15:0] slot3_wr_data = flp_load_data;
