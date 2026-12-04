@@ -809,7 +809,8 @@ reg        reset_switch = 0;
 reg        interrupt_switch = 0;
 reg [21:0] reset_switch_count = 0;
 reg        old_reset_sw = 0, old_interrupt_sw = 0;
-wire       iack4 = cpuFC == 3'b111 && !_cpuAS && cpuAddr[3:1] == 3'd4;
+wire       switch_iack = cpuFC == 3'b111 && !_cpuAS &&
+                         cpuAddr[3] && cpuAddr[3:1] != 3'd7;
 always @(posedge clk_sys) begin
 	old_reset_sw     <= status[28];
 	old_interrupt_sw <= status[29];
@@ -817,7 +818,7 @@ always @(posedge clk_sys) begin
 	else if (reset_switch_count) reset_switch_count <= reset_switch_count - 1'd1;
 	reset_switch <= reset_switch_count != 0;
 	if (status[29] && !old_interrupt_sw) interrupt_switch <= 1'b1;
-	else if (iack4 || !_cpuReset) interrupt_switch <= 1'b0;
+	else if (switch_iack || !_cpuReset) interrupt_switch <= 1'b0;
 end
 wire [15:0] cpuDataOut;
 
@@ -829,6 +830,7 @@ wire dioBusControl;
 wire [23:0] memoryAddr;
 wire [15:0] memoryDataOut;
 wire memoryLatch, memoryReady;
+wire memory_timing_hold;
 
 // peripherals
 wire pixelOut, _vblank, vid_de, hsync, vsync;
@@ -841,6 +843,7 @@ wire selectVRAM, selectASC, selectPDSID, selectNone;
 // 1-9 MB; a stale index past 9MB counts as 9MB
 wire [3:0] ramMB = (status_mem > 4'd8) ? 4'd9 : status_mem + 4'd1;
 wire        scsi_bus_hold; // SCSI pseudo-DMA back-pressure, see ncr5380.sv
+wire        scc_bus_hold;
 wire [15:0] dataControllerDataOut;
 
 // the floppy stack (rtl/portable_floppy.sv) on SDRAM extra slot 3: one
@@ -869,23 +872,10 @@ wire        cpu_en_n      = status_turbo ? clk16_en_n : clk8_en_n;
 wire vpa_cycle = selectVIA || cpuFC == 3'b111;
 assign _cpuVPA = !vpa_cycle;
 
-// fx68k's first DTACK sample capable of finishing a cycle is the second
-// phi2 after AS falls. At 16 MHz, wait one more clock for Portable SRAM
-// and two more for ROM. PowerBook 100 RAM has no nominal wait state.
-// Guide to the Macintosh Family Hardware, 2nd ed., pp. 205, 209, 233;
-// PowerBook 100 Developer Note, pp. 10-11.
-reg [1:0] bus_age = 0;
-always @(posedge clk_sys) begin
-	if (_cpuAS) bus_age <= 0;
-	else if (cpu_en_n && bus_age != 3) bus_age <= bus_age + 1'd1;
-end
-wire memory_timing_hold = status_turbo &&
-                          ((selectROM && bus_age < 3) ||
-                           (selectRAM && !status_model && bus_age < 2));
 wire memory_access = selectRAM || (selectROM && _cpuRW);
 assign _cpuDTACK = _cpuAS || vpa_cycle || memory_timing_hold ||
                    (memory_access && !memoryReady) ||
-                   (selectSWIM && !swimReady) || scsi_bus_hold;
+                   (selectSWIM && !swimReady) || scsi_bus_hold || scc_bus_hold;
 
 wire        is68000       = status_cpu == 0;
 
@@ -1025,10 +1015,14 @@ addrController_top ac0
 	._cpuLDS(_cpuLDS),
 	._cpuRW(_cpuRW),
 	._cpuAS(_cpuAS),
+	._cpuReset(_cpuReset),
 	.ramMB(ramMB),
+	.cpuTurbo(status_turbo),
+	.powerbook100(status_model),
 	.memoryAddr(memoryAddr),
 	.memoryLatch(memoryLatch),
 	.memoryReady(memoryReady),
+	.memoryTimingHold(memory_timing_hold),
 	._memoryUDS(_memoryUDS),
 	._memoryLDS(_memoryLDS),
 	._romOE(_romOE), 
@@ -1072,7 +1066,6 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 (
 	.clk32(clk_sys), 
 	.clk8_en_p(clk8_en_p),
-	.clk8_en_n(clk8_en_n),
 	.E_rising(E_rising),
 	.E_falling(E_falling),
 	._systemReset(n_reset),
@@ -1094,6 +1087,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.cpuDataIn(cpuDataOut),
 	.cpuDataOut(dataControllerDataOut), 	
 	.scsi_bus_hold(scsi_bus_hold),
+	.scc_bus_hold(scc_bus_hold),
 	.cpuAddrRegHi(cpuAddr[12:9]),
 	.cpuAddrRegMid(cpuAddr[6:4]),  // for SCSI
 	.cpuAddrRegLo(cpuAddr[2:1]),		

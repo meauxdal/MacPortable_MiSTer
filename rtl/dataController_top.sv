@@ -2,7 +2,6 @@ module dataController_top(
 	// clocks:
 	input clk32,					// clk_sys, 31.3344 MHz (2x the Plus dot clock)
 	input clk8_en_p,
-	input clk8_en_n,
 	input E_rising,
 	input E_falling,
 
@@ -28,6 +27,7 @@ module dataController_top(
 	input [15:0] cpuDataIn,
 	// SCSI pseudo-DMA hold-off -> MacPortable.sv withholds DTACK. See ncr5380.sv.
 	output        scsi_bus_hold,
+	output        scc_bus_hold,
 
 	// CD-DA pair from the SCSI CD target's audio engine. Exact zeros when not
 	// playing; MacPortable.sv sums them into the Mac's audio through rtl/cd_mix.v.
@@ -164,29 +164,29 @@ module dataController_top(
 		.irq(ascIrq), .sample_l(ascL), .sample_r(ascR)
 	);
 
-	// SCC and ASC share level 2, above VIA at level 1. The Misc GLU puts the
-	// programmer's interrupt switch at level 4 (Guide to the Macintosh
-	// Family Hardware, 2nd ed., p. 95).
-	assign _cpuIPL =
-		interruptSwitch ? 3'b011 :
-		(!_sccIrq || ascIrq) ? 3'b101 :
-		!_viaIrq?3'b110:
-		3'b111;
+	// The Misc GLU drives IPL2 independently. IPL1 suppresses the VIA's
+	// IPL0 (Guide to the Macintosh Family Hardware, 2nd ed., table 3-3).
+	wire level2 = !_sccIrq || ascIrq;
+	assign _cpuIPL = {!interruptSwitch, !level2, _viaIrq || level2};
 		
 
 	reg [15:0] cpu_data;
 	always @(posedge clk32) if (memoryLatch) cpu_data <= memoryDataIn;
 
+	// At $FC0200 the ROM tests the low byte's bit 3 for a SLIM adapter.
+	// The Portable's LCD ID is on the independent upper byte.
+	wire pdsConfig = selectPDSID && cpuAddrLow == 15'h0100;
+	wire [7:0] pdsConfigHigh = !powerbook100 && !_cpuUDS ?
+	                           (portableBacklit ? 8'hA5 : 8'hE1) : 8'hFF;
+
 	// CPU-side data output mux
 	assign cpuDataOut = selectSWIM ? swimDataOut :
 							  selectVIA ? viaDataOut :
-							  selectSCC ? { sccDataOut, 8'hEF } :
+							  selectSCC ? {_cpuUDS ? 8'hFF : sccReadData, 8'hEF} :
 							  selectSCSI ? { scsiDataOut, 8'hEF } :
 							  selectVRAM ? vramDataOut :
 							  selectASC ? ascDataOut :
-						  // Portable 1.3 probes the even byte at $FC0200.
-						  (selectPDSID && !powerbook100 && !_cpuUDS && cpuAddrLow == 15'h0100) ?
-						      {portableBacklit ? 8'hA5 : 8'hE1, 8'hFF} :
+							  pdsConfig ? {pdsConfigHigh, _cpuLDS ? 8'hFF : 8'hF7} :
 						  // no PDS RAM card: the ID reads all ones (MAME config_r);
 							  // empty space reads high, so the $F80000 diagnostic probe
 							  // never sees its $55AAAA55 signature
@@ -362,17 +362,38 @@ module dataController_top(
 
 	wire cb2_o, cb2_t;
 
-	// SCC
+	// The CPU GLU leaves 1.8 us between SCC cycles (Portable Developer
+	// Notes, p. 5-34). Round up to 57 clocks at 31.3344 MHz. Count from
+	// the end of the bus cycle, including while other devices are accessed.
+	reg [5:0] sccRecovery;
+	reg sccDone;
+	reg [7:0] sccReadData;
+	wire sccSelected = selectSCC && !_cpuUDS;
+	wire sccAccess = sccSelected && !sccDone && sccRecovery == 0;
+	assign scc_bus_hold = selectSCC && !sccDone && (!_cpuUDS || _cpuLDS);
+	always @(posedge clk32) begin
+		if (!_cpuReset) begin
+			sccDone <= 0;
+			sccRecovery <= 0;
+			sccReadData <= 0;
+		end else begin
+			if (!selectSCC) sccDone <= 0;
+			if (sccAccess) begin
+				sccDone <= 1;
+				sccReadData <= sccDataOut;
+			end
+			if (sccAccess || (sccDone && sccSelected)) sccRecovery <= 6'd57;
+			else if (sccRecovery != 0) sccRecovery <= sccRecovery - 1'b1;
+		end
+	end
+
 	scc s(
 		.clk(clk32),
 		.cep(clk8_en_p),
-		.cen(clk8_en_n),
+		.cen(sccAccess),
 		.reset_hw(~_cpuReset),
-		.cs(selectSCC && (_cpuLDS == 1'b0 || _cpuUDS == 1'b0)),
-		// The Plus writes the SCC at odd addresses (LDS) and reads it at even
-		// ones; the Portable reads and writes it on UDS alike ($FD0000 reads,
-		// $FD8000 writes, as MAME's macprtb logs them), so R/W tells them
-		// apart.
+		.cs(sccSelected),
+		// D8-D15 carry both reads ($FD0000) and writes ($FD8000).
 		.we(!_cpuRW),
 		.rs(cpuAddrRegLo), 
 		.wdata(cpuDataIn[15:8]),

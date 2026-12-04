@@ -14,7 +14,7 @@
 //   $FC0000-$FCFFFF  PDS expansion ID, read only
 //   $FD0000-$FD7FFF  SCC read
 //   $FD8000-$FDFFFF  SCC write
-//   $FE0000-$FEFFFF  delay access: no device
+//   $FE0000-$FEFFFF  CPU GLU wait-state control, read data floats high
 //   $FFFFF0-$FFFFFF  interrupt acknowledge (decoded from FC, not here)
 //
 // Anything else (including RAM above ramMB) raises selectNone instead.
@@ -69,7 +69,7 @@ module addrDecoder(
 				4'hB: selectASC   = as;
 				4'hC: selectPDSID = as;
 				4'hD: selectSCC   = as;
-				default: ;   // $F8 probe, $FE delay and the rest: no device
+				default: ;   // $F8 probe, $FE wait-state control and other open bus
 			endcase
 		end else if (inOverlay) begin
 			selectROM = as;

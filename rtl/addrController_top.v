@@ -10,6 +10,8 @@ module addrController_top(
 	output clk16_en_n,
 
 	input [3:0] ramMB,          // installed RAM, 1-9 MB
+	input cpuTurbo,
+	input powerbook100,
 
 	// 68000 CPU memory interface:
 	input [23:0] cpuAddr,
@@ -17,6 +19,7 @@ module addrController_top(
 	input _cpuLDS,
 	input _cpuRW,	
 	input _cpuAS,
+	input _cpuReset,
 	
 	// RAM/ROM:
 	output [23:0] memoryAddr,
@@ -29,6 +32,7 @@ module addrController_top(
 	output cpuBusControl,
 	output memoryLatch,
 	output memoryReady,
+	output memoryTimingHold,
 	
 	// peripherals:
 	output selectSCSI,
@@ -88,6 +92,31 @@ module addrController_top(
 	assign clk8_en_n = busPhase == 2'b01;
 	assign clk16_en_p = !busPhase[0];
 	assign clk16_en_n = busPhase[0];
+
+	// Both ROMs use TST.W at $FE0000 for normal speed and $FE0002 for idle.
+	// The Portable's Normandy GLU adds 64 wait states to each idle memory
+	// access (Portable Developer Notes, p. 6-8). The PowerBook 100 changes
+	// CPU clock frequency in idle, so its timing stays on the normal path.
+	reg portableIdle = 0;
+	always @(posedge clk) begin
+		if (!_cpuReset || powerbook100) portableIdle <= 0;
+		else if (!_cpuAS && (!_cpuUDS || !_cpuLDS) && cpuAddr[23:2] == 22'h3F8000)
+			portableIdle <= cpuAddr[1];
+	end
+
+	// fx68k can complete at the second phi2 after AS falls. This requires
+	// an age of 1 plus the nominal extra wait states at 16 MHz.
+	reg [6:0] busAge = 0;
+	wire cpuPhi2 = cpuTurbo ? clk16_en_n : clk8_en_n;
+	wire [6:0] normalMinAge = !cpuTurbo ? 7'd0 :
+	                         selectROM ? 7'd3 : powerbook100 ? 7'd0 : 7'd2;
+	wire [6:0] memoryMinAge = portableIdle ?
+	                         (cpuTurbo ? normalMinAge + 7'd64 : 7'd65) : normalMinAge;
+	always @(posedge clk) begin
+		if (_cpuAS) busAge <= 0;
+		else if (cpuPhi2 && busAge < 7'd67) busAge <= busAge + 1'b1;
+	end
+	assign memoryTimingHold = (selectRAM || selectROM) && busAge < memoryMinAge;
 
 	// cpu controls memory bus during the second and fourth clock of the four-clock cycle
 	assign cpuBusControl = (busCycle == 2'b01) || (busCycle == 2'b11);

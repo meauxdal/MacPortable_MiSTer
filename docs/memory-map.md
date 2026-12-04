@@ -24,10 +24,12 @@ Address decode lives inside the CPU GLU (V10D, sh 5). It sees A1-A4, A9, A15-A23
 | `$FC0000-$FCFFFF` | PDS expansion ID | ROM `$02110`, `$0215C`; MAME `config_r` | The ROM reads the odd bytes at `$FC0001-$FC001F` and compares them to a table. MAME returns `$FFFF` (no PDS RAM) below 6 MB and 0 at 6 MB and above. |
 | `$FD0000-$FD7FFF` | SCC read | ROM `$007DC`: `SCCRd` (`$1D8`) = `$FD0000` | |
 | `$FD8000-$FDFFFF` | SCC write | ROM `$007D4`: `SCCWr` (`$1DC`) = `$FD8000` | |
-| `$FE0000` | Delay access | ROM: `tst.w $FE0000` in about a dozen I/O and interrupt paths | Used as a timed dummy access between I/O accesses. Probably the GLU's DELAY_CS (sh 5, also routed to the RAM and PDS connectors). MAME treats it as a no-op. |
+| `$FE0000/$FE0002` | Normandy normal/idle timing | ROM `$158E8/$158F6` and interrupt paths, Portable Developer Notes p. 6-8 | Both ROMs access `$FE0000` for normal timing and `$FE0002` for idle. The Portable GLU routes DELAY_CS to the RAM and PDS connectors. MAME treats the range as a no-op. |
 | `$FFFFF0-$FFFFFF` | Interrupt acknowledge | MAME | Autovectored interrupts. |
 
-The Portable 1.3 control panel reads the even byte at `$FC0200` to determine whether to load its Backlight driver. The core returns `$E1` for the original Portable and uses `$A5` for the backlit revision. The control panel also accepts `$A3` and `$AD` as backlit IDs. The PowerBook 100 and the rest of the PDS range retain the existing read behavior. See David Cook's *Portable and PowerBook 100 Technical Note* in RetroDocs.
+The Portable 1.3 control panel reads the even byte at `$FC0200` to determine whether to load its Backlight driver. The core returns `$E1` for the original Portable and `$A5` for the backlit revision. The control panel also accepts `$A3` and `$AD` as backlit IDs. See David Cook's *Portable and PowerBook 100 Technical Note* in RetroDocs.
+
+Both ROMs test bit 3 of the low byte at `$FC0200` (ROM `$03EB2` and `$29D10`). A set bit reserves the SLIM window and caps the RAM probe at 5 MB. The core leaves this bit clear to report the absent SLIM adapter. The PowerBook 100's upper byte and other addresses in the page still read high.
 
 ## Video RAM and scanout
 
@@ -39,14 +41,19 @@ The MiSTer raster runs at 31.3344 MHz with 1220 × 427 totals and a 60.1497 Hz r
 
 The Guide to the Macintosh Family Hardware, 2nd ed. (pp. 205, 209 and 233), specifies one wait state for Portable system and expansion SRAM and two for ROM. The PowerBook 100 Developer Note (pp. 10–11) specifies two for ROM and zero for RAM outside PSRAM refresh. At 15.6672 MHz the core uses those nominal minimums. Its SDRAM controller can extend a cycle until an assigned CPU slot completes. The optional 8 MHz mode uses the same slot completion without the 16 MHz minimums. PowerBook 100 PSRAM refresh and idle slowdowns have no guest-visible timing model yet.
 
+Portable idle mode adds 64 CPU wait clocks to RAM and ROM acknowledgments. I/O runs at its usual timing, and the ROM selects normal timing on entry to its main interrupt handlers. PowerBook 100 documentation describes an actual CPU clock change to about 979 kHz in idle. Its timing remains at the normal minimums in the core. [Macintosh Portable Developer Notes, p. 6-8](https://oldcrap.org/wp-content/uploads/2023/04/apple-mac-portable-dev-note-1989.pdf#page=155) · [PowerBook 100 Developer Note, p. 8](https://www.bitsavers.org/pdf/apple/mac/powerbook/100/Powerbook_100_Developers_Note_1991.pdf#page=17)
+
 VRAM has its own storage and the ASC has its own sample clock. Neither consumes the CPU's SDRAM slots. The SWIM acknowledges after its register access has completed on C16M. SCSI pseudo-DMA can still hold off acknowledgment while waiting for its target. The FPGA VIA model continues to use a synchronous E-clock cycle with `/VPA`. Apple's guide describes the physical CPU GLU clocking the VIA directly and acknowledging it with `/DTACK` (p. 128).
+
+## Serial Communications Controller
+
+Both boards use D8–D15 for SCC access, A1 for channel A/B and A2 for data/control (Portable schematic sheet 7 and PowerBook 100 schematic PDF page 7). The CPU GLU holds off the next SCC cycle for at least 1.8 µs after the last one. The FPGA rounds that interval up to 57 system clocks and captures each upper-lane access once. The ROM uses the read/write halves shown above. The core uses R/W throughout the page, as Snow does, because the GLU's treatment of accesses to the other half is undocumented. [Macintosh Portable Developer Notes, pp. 5-33–5-34](https://oldcrap.org/wp-content/uploads/2023/04/apple-mac-portable-dev-note-1989.pdf#page=124)
+
+PCLK is 7.8336 MHz in the core, consistent with the Portable Developer Notes' 8 MHz description and MAME's configuration. Both schematics connect PCLK and RTxCB to the same net, so either WR14 source setting runs channel B's baud-rate generator at that rate. The Portable ROM's PCLK calibration uses a time constant of `$FFFF`, corresponding to about 8.37 ms between zero-count events. Snow uses its generic 3.672 MHz RTxC timing for both WR14 settings. Apple's general hardware overview also lists 3.672 MHz for the Portable, at odds with its model-specific note. RTxCA routing and serial line protocols are still partial. [Portable Developer Notes, p. 6-11](https://oldcrap.org/wp-content/uploads/2023/04/apple-mac-portable-dev-note-1989.pdf#page=158) · [Macintosh Hardware Overview, p. 53](https://bitsavers.trailing-edge.com/pdf/apple/mac/functionalTechnologies/Macintosh_Hardware_Overview_Feb91.pdf#page=58)
 
 ## Interrupts
 
-From MAME, consistent with the GLU pins on sh 5 (VIAIRQ, ASC/SCC inputs, IPL0/IPL1 outputs):
-
-- IPL 1: VIA.
-- IPL 2: SCC or ASC.
+SCC and ASC share `/IPL1`. The CPU GLU suppresses VIA's `/IPL0` while `/IPL1` is asserted. The Misc GLU drives the programmer switch on `/IPL2` independently. The CPU autovectors to level 1 for VIA, level 2 for SCC or ASC, and levels 4, 5, or 6 for the switch alone, with VIA, or with SCC/ASC respectively. [Guide to the Macintosh Family Hardware, 2nd ed., p. 95](https://vintageapple.org/inside_o/pdf/Guide_to_Macintosh_Family_Hardware_2nd_Edition_1990.pdf#page=134)
 
 ## Apple Sound Chip
 

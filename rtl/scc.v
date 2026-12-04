@@ -3,11 +3,8 @@
 /*
  * Zilog 8530 SCC module for minimigmac.
  *
- * Located on high data bus, but writes are done at odd addresses as
- * LDS is used as WR signals or something like that on a Mac Plus.
- * 
- * We don't care here and just ignore which side was used.
- * 
+ * Bus accesses use a one-clock enable. The board supplies the PCLK enable.
+ *
  * NOTE: We don't implement the 85C30 or ESCC additions such as WR7'
  * for now, it's all very simplified
  */
@@ -64,7 +61,6 @@ module scc
 	/* Data registers */
 //	reg [7:0] 	data_a = 0;
 	wire[7:0] 	data_a ;
-	reg [7:0] 	data_b = 0;
 
 	/* Read registers */
 	wire [7:0] 	rr0_a;
@@ -93,8 +89,6 @@ module scc
 	reg [7:0] 	wr5_b;
 	reg [7:0] 	wr6_a;
 	reg [7:0] 	wr6_b;
-	reg [7:0] 	wr8_a;
-	reg [7:0] 	wr8_b;
 	reg [5:0] 	wr9;
 	reg [7:0] 	wr10_a;
 	reg [7:0] 	wr10_b;
@@ -133,12 +127,11 @@ module scc
 	wire [2:0] 	rr2_vec_stat;	
 
 	reg [7:0] tx_data_a;
-	reg wr8_wr_a;
-	reg wr8_wr_b;
 		
 	/* Register/Data access helpers */
-	assign wreg_a  = cs & we & (~rs[1]) &  rs[0];
-	assign wreg_b  = cs & we & (~rs[1]) & ~rs[0];
+	assign wreg_a  = cen & cs & we & (~rs[1]) &  rs[0];
+	assign wreg_b  = cen & cs & we & (~rs[1]) & ~rs[0];
+	wire data_access = rs[1] || rindex == 8;
 
 	// make sure rindex changes after the cpu cycle has ended so
 	// read data is still stable while cpu advances
@@ -172,7 +165,6 @@ module scc
 		  rindex_latch <= 0;
 			//data_a <= 0;
 			tx_data_a<=0;
-			data_b <= 0;
 			tx_data_b <= 0;
 			rx_wr_a_latch<=0;
 			rx_wr_b_latch<=0;
@@ -194,7 +186,8 @@ module scc
 					if (wdata[5:3] == 3'b100)
 						rx_first_a<=1;
 				end
-			end else begin
+			end
+			if (data_access) begin
 				if (we) begin
 					if (rs[0]) begin 
 						//data_a <= wdata;
@@ -203,7 +196,6 @@ module scc
 					end
 					else
 						begin
-						data_b <= wdata;
 						tx_data_b <= wdata;
 						wr_data_b<=1;
 						end
@@ -321,39 +313,6 @@ module scc
 		end
 	end
 
-	/* WR8 : write data to serial port -- a or b?
-	 * 
-	 */
-	always@(posedge clk or posedge reset_hw) begin
-		if (reset_hw) begin
-			wr8_a <= 0;
-			wr8_wr_a <= 1'b0;
-		end
-		else if (cen && (rs[1] & we ) && rindex == 8) begin
-			wr8_wr_a <= 1'b1;
-			wr8_a <= wdata;			
-		end
-		else begin
-	          wr8_wr_a <= 1'b0;
-		end
-	end
-
-	always@(posedge clk or posedge reset_hw) begin
-		if (reset_hw) begin
-		  wr8_b <= 0;
-	          wr8_wr_b <= 1'b0;
-		end
-		else if (cen && (wreg_b ) && rindex == 8)
-		begin
-	          wr8_wr_b <= 1'b1;
-		  wr8_b <= wdata;			
-		end
-		else
-		begin
-	          wr8_wr_b <= 1'b0;
-		end
-	end
-	
 	/* WR9. Special: top bits are reset, handled separately, bottom
 	 * bits are only reset by a hw reset
 	 */
@@ -461,8 +420,9 @@ module scc
 		end
 	end
 	
-	/* Baud rate generators.  WR14 D0 enables one, D1 picks PCLK as its
-	 * source (the RTxC pin, the other choice, is not clocked here).  It
+	/* Baud rate generators. WR14 D0 enables one, D1 selects PCLK over
+	 * RTxC. Both boards tie RTxCB to PCLK. RTxCA is board-routed and
+	 * its clock is not emulated. Each generator
 	 * counts down from the WR13:WR12 time constant at PCLK (cep) and
 	 * passes zero every TC+2 clocks; at zero RR0 D1 shows Zero Count and,
 	 * with WR15 D1, it is an External/Status interrupt source.  The
@@ -471,7 +431,7 @@ module scc
 	 */
 	reg [16:0] brg_a, brg_b;
 	wire       brg_on_a = wr14_a[0] & wr14_a[1];
-	wire       brg_on_b = wr14_b[0] & wr14_b[1];
+	wire       brg_on_b = wr14_b[0];
 	wire       zc_a = brg_on_a & (brg_a == 17'd0);
 	wire       zc_b = brg_on_b & (brg_b == 17'd0);
 	always@(posedge clk) if (cep) begin
@@ -482,8 +442,8 @@ module scc
 	end
 
 	/* Read data mux */
-	assign rdata = rs[1] && rs[0]       ? data_a :
-		       rs[1]                ? rx_data_b :
+	assign rdata = data_access && rs[0] ? data_a :
+		       data_access          ? rx_data_b :
 		       rindex ==  0 && rs[0] ? rr0_a :
 		       rindex ==  0          ? rr0_b :
 		       rindex ==  1 && rs[0] ? rr1_a :
@@ -501,8 +461,6 @@ module scc
 		       rindex ==  7 && rs[0] ? rr3_a :
 		       rindex ==  7          ? 8'h00 :
 
-		       rindex ==  8 && rs[0] ? data_a :
-		       rindex ==  8          ? data_b :
 		       rindex ==  9 && rs[0] ? wr13_a :
 		       rindex ==  9          ? wr13_b :
 		       rindex == 10 && rs[0] ? rr10_a :
@@ -766,44 +724,36 @@ end
 	always@(posedge clk or posedge reset) begin
 		if (reset)
 		  ex_irq_ip_a <= 0;
-		else if(cep) begin
-			if (do_extreset_a)
-			  ex_irq_ip_a <= 0;
-			else if (do_latch_a && wr1_a[0])
-			  ex_irq_ip_a <= 1;
-		end
+		else if (reset_a || do_extreset_a)
+		  ex_irq_ip_a <= 0;
+		else if (cep && do_latch_a && wr1_a[0])
+		  ex_irq_ip_a <= 1;
 	end
 	always@(posedge clk or posedge reset) begin
 		if (reset)
 		  ex_irq_ip_b <= 0;
-		else if(cep) begin
-			if (do_extreset_b)
-			  ex_irq_ip_b <= 0;
-			else if (do_latch_b && wr1_b[0])
-			  ex_irq_ip_b <= 1;
-		end
+		else if (reset_b || do_extreset_b)
+		  ex_irq_ip_b <= 0;
+		else if (cep && do_latch_b && wr1_b[0])
+		  ex_irq_ip_b <= 1;
 	end
 
 	/* Latch open/close control */
 	always@(posedge clk or posedge reset) begin
 		if (reset)
 		  latch_open_a <= 1;
-		else if(cep) begin
-			if (do_extreset_a)
-			  latch_open_a <= 1;
-			else if (do_latch_a)
-			  latch_open_a <= 0;
-		end
+		else if (reset_a || do_extreset_a)
+		  latch_open_a <= 1;
+		else if (cep && do_latch_a)
+		  latch_open_a <= 0;
 	end
 	always@(posedge clk or posedge reset) begin
 		if (reset)
 		  latch_open_b <= 1;
-		else if(cep) begin
-			if (do_extreset_b)
-			  latch_open_b <= 1;
-			else if (do_latch_b)
-			  latch_open_b <= 0;
-		end
+		else if (reset_b || do_extreset_b)
+		  latch_open_b <= 1;
+		else if (cep && do_latch_b)
+		  latch_open_b <= 0;
 	end
 
 	/* Latches proper */
@@ -812,11 +762,9 @@ end
 			dcd_latch_a <= 0;
 			cts_latch_a <= 0;
 			/* cts ... */
-		end else if(cep) begin
-			if (do_latch_a)
-			  dcd_latch_a <= dcd_a;
-			  cts_latch_a <= cts_a;
-			/* cts ... */
+		end else if (cep) begin
+			if (do_latch_a) dcd_latch_a <= dcd_a;
+			cts_latch_a <= cts_a;
 		end
 	end
 	always@(posedge clk or posedge reset) begin
