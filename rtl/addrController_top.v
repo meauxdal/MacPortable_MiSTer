@@ -12,6 +12,7 @@ module addrController_top(
 	input [3:0] ramMB,          // installed RAM, 1-9 MB
 	input cpuTurbo,
 	input powerbook100,
+	input fastRam,              // OSD Fast RAM: no RAM wait state
 
 	// 68000 CPU memory interface:
 	input [23:0] cpuAddr,
@@ -105,11 +106,14 @@ module addrController_top(
 	end
 
 	// fx68k can complete at the second phi2 after AS falls. This requires
-	// an age of 1 plus the nominal extra wait states at 16 MHz.
+	// an age of 1 plus the nominal extra wait states at 16 MHz. Fast RAM
+	// drops the Portable's one RAM wait state, as the PowerBook 100 has;
+	// ROM keeps its two.
 	reg [6:0] busAge = 0;
 	wire cpuPhi2 = cpuTurbo ? clk16_en_n : clk8_en_n;
 	wire [6:0] normalMinAge = !cpuTurbo ? 7'd0 :
-	                         selectROM ? 7'd3 : powerbook100 ? 7'd0 : 7'd2;
+	                         selectROM ? 7'd3 :
+	                         (powerbook100 || fastRam) ? 7'd0 : 7'd2;
 	wire [6:0] memoryMinAge = portableIdle ?
 	                         (cpuTurbo ? normalMinAge + 7'd64 : 7'd65) : normalMinAge;
 	always @(posedge clk) begin

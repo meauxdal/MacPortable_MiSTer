@@ -89,7 +89,8 @@ localparam CONF_STR = {
 	// match MacLC.sv's.
 	"SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	"-;",
-	// Model, Portable LCD, Memory and Internal floppy are sampled at reset.
+	// Model, Portable LCD, Memory, Internal floppy and Fast RAM are sampled
+	// at reset.
 	// Model picks the Mac ROM: v1 (boot0.rom, Portable M5120 and backlit
 	// M5126) or v2 (boot1.rom, the PowerBook 100's patched ROM). Memory is
 	// the 1 MB on the board plus an expansion card, up to 9 MB (MAME offers
@@ -130,6 +131,9 @@ localparam CONF_STR = {
 	"P2OFG,CD Volume,Full,3/4,1/2,Off;",
 	"P2-;",
 	"P2OV,Internal floppy,Connected,Disconnected;",
+	// no RAM wait state (the original Portable's SRAM has one); bit 37, a
+	// fresh bit, since a stale 68010 setting may still be in bit 13
+	"P2O[37],Fast RAM,Off,On;",
 	"P2-;",
 	// Start at the default, cycle through the slow end, then wrap to fastest.
 	"P2O[35:32],Mouse Speed Divisor,8,9,10,11,12,1/4,1/2,3/4,1,2,3,4,5,6,7;",
@@ -195,6 +199,7 @@ reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
 reg       status_backlit;
 reg       status_floppy_disconnected;
 reg [3:0] status_mem;    // Memory index: ramMB - 1
+reg       status_fast_ram;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
 reg       n_reset = 0;
 always @(posedge clk_sys) begin
@@ -212,6 +217,7 @@ always @(posedge clk_sys) begin
 			status_model <= status[19];
 			status_backlit <= status[30];
 			status_floppy_disconnected <= status[31];
+			status_fast_ram <= status[37];
 		end
 		else begin
 			n_reset <= 1;
@@ -742,6 +748,7 @@ wire osd_pending = (status[19]    != status_model) |
                    (status[31]   != status_floppy_disconnected) |
                    (!status[19] && (status[30] != status_backlit)) |
                    (status[4:1]   != status_mem)   |
+                   (status[37]    != status_fast_ram) |
                    pram_mount_deferred;
 
 // Bit 4 hides the Portable LCD choice for the PowerBook 100.
@@ -942,6 +949,7 @@ addrController_top ac0
 	.ramMB(ramMB),
 	.cpuTurbo(1'b1),
 	.powerbook100(status_model),
+	.fastRam(status_fast_ram),
 	.memoryAddr(memoryAddr),
 	.memoryLatch(memoryLatch),
 	.memoryReady(memoryReady),

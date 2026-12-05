@@ -15,7 +15,7 @@ module tb_video;
 
 	addrController_top bus_model (
 		.clk(clk), .ramMB(4'd4), .memoryOverlayOn(1'b0),
-		.cpuTurbo(1'b1), .powerbook100(1'b0), ._cpuReset(1'b1),
+		.cpuTurbo(1'b1), .powerbook100(1'b0), .fastRam(1'b0), ._cpuReset(1'b1),
 		.clk8(), .clk8_en_p(), .clk8_en_n(), .clk16_en_p(), .clk16_en_n(),
 		.cpuAddr(addr), ._cpuAS(as_n), ._cpuRW(rw), ._cpuUDS(uds_n), ._cpuLDS(lds_n),
 		.memoryAddr(), ._memoryUDS(), ._memoryLDS(), ._romOE(), ._ramOE(), ._ramWE(ram_we_n),

@@ -24,4 +24,6 @@ The Portable has no power switch: after loading the core, press a key to turn it
 
 **Advanced → Mouse Speed Divisor** applies immediately. Smaller numbers move the pointer farther. The default is **8**, and the full range is **1/4** (fastest) through **12** (slowest).
 
+**Advanced → Fast RAM** removes the RAM wait state, so RAM runs with zero wait states as on the PowerBook 100. ROM keeps its two. It is off by default, which matches the original Portable, and takes effect on **Apply and reset**.
+
 Development notes are in [docs/development.md](docs/development.md).

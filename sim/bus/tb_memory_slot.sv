@@ -6,13 +6,14 @@ module tb_memory_slot;
 	reg as_n = 1, uds_n = 1, lds_n = 1, rw = 1;
 	reg [23:0] addr = 24'h900002;
 	reg load_req = 0;
-	reg turbo = 1, powerbook100 = 0, reset_n = 1;
+	reg turbo = 1, powerbook100 = 0, fast_ram = 0, reset_n = 1;
 	wire ready, latch, cpu_slot, rom_n, ram_oe_n, ram_we_n, load_ack;
 	wire phi2, slow_phi2, timing_hold;
 
 	addrController_top dut (
 		.clk(clk), .ramMB(4'd1), .cpuAddr(addr), .memoryOverlayOn(1'b0),
-		.cpuTurbo(turbo), .powerbook100(powerbook100), ._cpuReset(reset_n),
+		.cpuTurbo(turbo), .powerbook100(powerbook100), .fastRam(fast_ram),
+		._cpuReset(reset_n),
 		.clk16_en_n(phi2), .clk8_en_n(slow_phi2), .memoryTimingHold(timing_hold),
 		._cpuAS(as_n), ._cpuUDS(uds_n), ._cpuLDS(lds_n), ._cpuRW(rw),
 		.memoryReady(ready), .memoryLatch(latch), .cpuBusControl(cpu_slot),
@@ -114,11 +115,15 @@ module tb_memory_slot;
 		@(negedge clk);
 		reset_n = 1;
 		read_timing(24'h900002, 3);
+		fast_ram = 1;
+		read_timing(24'h000010, 0);
+		read_timing(24'h900002, 3);
+		fast_ram = 0;
 		powerbook100 = 1;
 		read_timing(24'hFE0002, 0);
 		read_timing(24'h000010, 0);
 		read_timing(24'h900002, 3);
-		$display("PASS: Portable idle holds, normal speed restore, reset, and PowerBook 100 nominal timing");
+		$display("PASS: Portable idle holds, normal speed restore, reset, Fast RAM, and PowerBook 100 nominal timing");
 		$finish;
 	end
 
