@@ -77,8 +77,9 @@ video_freak video_freak
 localparam CONF_STR = {
 	"MacPortable;UART115200;",
 	"S2,DSKIM*DC*,Floppy 1;",
-	// No external drive during development (EXT_DRIVE(0) below):
-	// "S3,DSKIM*DC*,Floppy 2;",
+	"S3,DSKIM*DC*,Floppy 2;",
+	// Use a fresh status bit so an old hidden option cannot lock the drive.
+	"O[36],Floppy Write Protect,Off,On;",
 	"-;",
 	"SC0,HDAIMGVHD,SCSI disk (ID 6);",
 	"SC1,HDAIMGVHD,SCSI disk (ID 5);",
@@ -1164,10 +1165,8 @@ wire [1:0] flp_sd_rd, flp_sd_wr;
 assign sd_rd = {pram_sd_rd, 1'b0, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
 assign sd_wr = {pram_sd_wr, 1'b0, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
 
-// The SWIM, its FDHDs and their image chains, from the SE/30 core.  The
-// external drive is left out during development (its OSD slot S3 too);
-// EXT_DRIVE(1) puts it back.
-portable_floppy #(.EXT_DRIVE(0)) flp
+// The SWIM, its FDHDs and their image chains, from the SE/30 core.
+portable_floppy #(.EXT_DRIVE(1)) flp
 (
 	.clk(clk_sys),
 	.c16_en(clk16_en_p),
@@ -1187,7 +1186,8 @@ portable_floppy #(.EXT_DRIVE(0)) flp
 
 	.img_mounted(img_mounted[3:2]),
 	.img_size(img_size),
-	.img_readonly(img_readonly),
+	// Each drive samples the OSD tab and host read-only flag at its own mount.
+	.img_readonly(img_readonly | status[36]),
 	.sd_lba_int(sd_lba[2]),
 	.sd_lba_ext(sd_lba[3]),
 	.sd_rd(flp_sd_rd),

@@ -20,7 +20,7 @@ Both Macintosh Portable LCD revisions use `boot0.rom`. Set **Portable LCD** to *
 
 The Portable has no power switch: after loading the core, press a key to turn it on. To skip that, set OSD "Power on" to Automatic.
 
-**Floppy 1** allows writes when MiSTer opens the image as writable. Images opened read-only appear write-protected to the Mac.
+**Floppy 1** is the internal drive and **Floppy 2** is the external drive. **Floppy Write Protect** applies to either drive the next time an image is mounted. To unlock a writable image, eject it in the Mac, set **Floppy Write Protect** to **Off**, and remount it. Images MiSTer opens read-only stay protected.
 
 **Advanced → Mouse Speed Divisor** applies immediately. Smaller numbers move the pointer farther. The default is **8**, and the full range is **1/4** (fastest) through **12** (slowest).
 
