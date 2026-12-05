@@ -1,5 +1,5 @@
 // portable_floppy.sv - the Portable's SWIM and its two FDHD SuperDrives,
-// taken whole from the SE/30 core (MacSE30_MiSTer_db0 @ 8395108): se30_swim,
+// taken whole from the SE/30 core (MacSE30_MiSTer_db0 @ a6ce1c2): se30_swim,
 // se30_fdhd, and per drive the image chain se30_flp_loader (SD -> SDRAM),
 // se30_flp_encoder (the head's cylinder -> track buffers), se30_flp_decoder
 // (a recorded arc -> the image) and se30_flp_sdwriter (the image -> SD).
@@ -31,8 +31,11 @@
 //     ignored the internal drive answered as drive 2 too, and the Finder
 //     mounted its disk twice (MAME's macprtb has the same fault).
 //
-// Not carried over: MOOF images (the SE/30 loader takes raw and DC42 400K,
-// 800K, 720K and 1.44M images only).
+// Images: raw and DC42 400K, 800K, 720K and 1.44M, and MOOF (GCR and HD
+// MFM, played and written back) up to the 4 MiB a drive has (loader cap).
+// The se30_* files were brought up to MacSE30_MiSTer_db0 `test` @ a6ce1c2
+// (MOOF, and the ISM flagging cell errors only once locked); the SWIM keeps
+// its paced write-lock and read-clear timing, right for a 16 MHz 68000.
 
 `timescale 1ns/1ps
 
@@ -157,8 +160,14 @@ module portable_floppy #(
 	wire [18:0] dec_addr;
 	wire  [5:0] hdr_addr;
 	wire [15:0] hdr_data;
-	wire [12:0] flp_blks;
+	wire [13:0] flp_blks;
 	wire [11:0] cm_blk;
+	wire [22:0] moof_bytes, moof_period;
+	wire [17:0] moof_cells;
+	wire        sector_req, moof_req, moof_commit;
+	wire [23:0] sector_addr, moof_addr;
+	wire [15:0] sector_data, moof_data;
+	wire [12:0] moof_lba;
 	wire [31:0] flp_sd_lba, flp_wr_lba;
 	wire        flp_sd_wr;
 	wire        flp_wr_busy;
@@ -182,6 +191,7 @@ module portable_floppy #(
 		.enbl_n(enbl1_n | drvsel | disconnect_internal), .ph(swim_ph_pin), .sel(hdsel),
 		.sense(fdhd_sense), .disk_in(disk_in), .eject(disk_eject),
 		.cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid), .trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
+		.moof_cells(moof_cells), .moof_period(moof_period),
 		.hd(img_hd), .wprot(flp_readonly), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
 		.trk_we(trk_we), .trk_wbit(trk_wbit), .trk_cells(trk_cells),
 		.arc_done(arc_done), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end), .arc_whole(arc_whole),
@@ -196,6 +206,7 @@ module portable_floppy #(
 		.eject(disk_eject), .mac_reset_n(mac_reset_n),
 		.disk_in(disk_in), .img_ds(img_ds), .img_800k(img_800k), .img_tags(img_tags),
 		.img_mfm(img_mfm), .img_hd(img_hd),
+		.moof_bytes(moof_bytes), .moof_period(moof_period),
 		.readonly(flp_readonly), .loading(flp_loading),
 		.hdr_addr(hdr_addr), .hdr_data(hdr_data), .is_dc42(flp_dc42), .file_blks(flp_blks),
 		.dbg());
@@ -206,6 +217,10 @@ module portable_floppy #(
 		.img_mfm(img_mfm), .img_hd(img_hd),
 		.cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid),
 		.trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
+		.moof_bytes(moof_bytes), .moof_cells(moof_cells),
+		.arc_done(arc_done), .moof_cancel(img_mounted[0] || flp_loading || flp_readonly),
+		.moof_wr_req(moof_req), .moof_wr_addr(moof_addr), .moof_wr_data(moof_data), .moof_wr_ack(de_ack),
+		.moof_commit(moof_commit), .moof_lba(moof_lba), .moof_ready(cm_ready),
 		.trk_we(trk_we), .trk_wbit(trk_wbit), .hold(enc_hold), .dec_addr(dec_addr), .dec_bit(dec_bit), .enc_idle(enc_idle),
 		.mem_req(en_req), .mem_addr(en_addr), .mem_rdata(en_rdata), .mem_ack(en_ack),
 		.dbg());
@@ -214,10 +229,10 @@ module portable_floppy #(
 		.clk(clk), .reset_n(reset_n),
 		.disk_in(disk_in), .loading(flp_loading), .write_ok(!flp_readonly),
 		.img_ds(img_ds), .img_800k(img_800k), .img_tags(img_tags), .img_mfm(img_mfm), .img_hd(img_hd), .ds_eff(ds_eff),
-		.arc_done(arc_done), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end),
+		.arc_done(arc_done && moof_bytes == 0), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end),
 		.arc_whole(arc_whole), .trk_cells(trk_cells), .cyl(disk_cyl),
 		.dec_addr(dec_addr), .dec_bit(dec_bit), .enc_idle(enc_idle), .hold(enc_hold),
-		.mem_req(de_req), .mem_addr(de_addr), .mem_wdata(de_wdata), .mem_ack(de_ack),
+		.mem_req(sector_req), .mem_addr(sector_addr), .mem_wdata(sector_data), .mem_ack(de_ack),
 		.cm_done(cm_done), .cm_blk(cm_blk), .cm_ready(cm_ready),
 		.dbg());
 
@@ -225,13 +240,19 @@ module portable_floppy #(
 		.clk(clk), .reset_n(reset_n),
 		.img_mounted(img_mounted[0]), .loading(flp_loading), .write_ok(!flp_readonly),
 		.dc42(flp_dc42), .img_tags(img_tags), .img_800k(img_800k), .file_blks(flp_blks),
-		.cm_done(cm_done), .cm_blk(cm_blk), .cm_ready(cm_ready),
+		.moof(moof_bytes != 0),
+		.cm_done(moof_commit || cm_done), .cm_blk(moof_commit ? moof_lba : {1'b0, cm_blk}), .cm_ready(cm_ready),
 		.flush_req(disk_eject),
 		.hdr_addr(hdr_addr), .hdr_data(hdr_data),
 		.mem_req(wr_req), .mem_addr(wr_addr), .mem_rdata(wr_rdata), .mem_ack(wr_ack),
 		.sd_lba(flp_wr_lba), .sd_wr(flp_sd_wr), .sd_ack(sd_ack[0]),
 		.sd_buff_addr(sd_buff_addr), .sd_buff_din(sd_buff_din_int),
 		.busy(flp_wr_busy), .dbg());
+
+	// the encoder's MOOF write-back and the decoder's sectors share de
+	assign de_req   = moof_req || sector_req;
+	assign de_addr  = moof_req ? moof_addr : sector_addr;
+	assign de_wdata = moof_req ? moof_data : sector_data;
 
 	assign sd_lba_int = flp_sd_wr ? flp_wr_lba : flp_sd_lba;
 	assign sd_wr[0]   = flp_sd_wr;
@@ -241,14 +262,21 @@ module portable_floppy #(
 		wire [18:0] dec2_addr;
 		wire  [5:0] hdr2_addr;
 		wire [15:0] hdr2_data;
-		wire [12:0] flp2_blks;
+		wire [13:0] flp2_blks;
 		wire [11:0] cm2_blk;
+		wire [22:0] moof2_bytes, moof2_period;
+		wire [17:0] moof2_cells;
+		wire        sector2_req, moof2_req, moof2_commit;
+		wire [23:0] sector2_addr, moof2_addr;
+		wire [15:0] sector2_data, moof2_data;
+		wire [12:0] moof2_lba;
 
 		se30_fdhd fdhd_ext (
 			.clk(clk), .c16_en(c16_en), .reset_n(reset_n),
 			.enbl_n(enbl1_n | ~drvsel), .ph(swim_ph_pin), .sel(hdsel),
 			.sense(fdhd2_sense), .disk_in(disk2_in), .eject(disk2_eject),
 			.cyl(disk2_cyl), .trk_cyl(trk2_cyl), .trk_valid(trk2_valid), .trk_addr(trk2_addr), .trk_side(trk2_side), .trk_bit(trk2_bit),
+			.moof_cells(moof2_cells), .moof_period(moof2_period),
 			.hd(img2_hd), .wprot(flp2_readonly), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
 			.trk_we(trk2_we), .trk_wbit(trk2_wbit), .trk_cells(trk2_cells),
 			.arc_done(arc2_done), .arc_side(arc2_side), .arc_start(arc2_start), .arc_end(arc2_end), .arc_whole(arc2_whole),
@@ -263,6 +291,7 @@ module portable_floppy #(
 			.eject(disk2_eject), .mac_reset_n(mac_reset_n),
 			.disk_in(disk2_in), .img_ds(img2_ds), .img_800k(img2_800k), .img_tags(img2_tags),
 			.img_mfm(img2_mfm), .img_hd(img2_hd),
+			.moof_bytes(moof2_bytes), .moof_period(moof2_period),
 			.readonly(flp2_readonly), .loading(flp2_loading),
 			.hdr_addr(hdr2_addr), .hdr_data(hdr2_data), .is_dc42(flp2_dc42), .file_blks(flp2_blks),
 			.dbg());
@@ -273,6 +302,10 @@ module portable_floppy #(
 			.img_mfm(img2_mfm), .img_hd(img2_hd),
 			.cyl(disk2_cyl), .trk_cyl(trk2_cyl), .trk_valid(trk2_valid),
 			.trk_addr(trk2_addr), .trk_side(trk2_side), .trk_bit(trk2_bit),
+			.moof_bytes(moof2_bytes), .moof_cells(moof2_cells),
+			.arc_done(arc2_done), .moof_cancel(img_mounted[1] || flp2_loading || flp2_readonly),
+			.moof_wr_req(moof2_req), .moof_wr_addr(moof2_addr), .moof_wr_data(moof2_data), .moof_wr_ack(de2_ack),
+			.moof_commit(moof2_commit), .moof_lba(moof2_lba), .moof_ready(cm2_ready),
 			.trk_we(trk2_we), .trk_wbit(trk2_wbit), .hold(enc2_hold), .dec_addr(dec2_addr), .dec_bit(dec2_bit), .enc_idle(enc2_idle),
 			.mem_req(en2_req), .mem_addr(en2_addr), .mem_rdata(en2_rdata), .mem_ack(en2_ack),
 			.dbg());
@@ -281,10 +314,10 @@ module portable_floppy #(
 			.clk(clk), .reset_n(reset_n),
 			.disk_in(disk2_in), .loading(flp2_loading), .write_ok(!flp2_readonly),
 			.img_ds(img2_ds), .img_800k(img2_800k), .img_tags(img2_tags), .img_mfm(img2_mfm), .img_hd(img2_hd), .ds_eff(ds2_eff),
-			.arc_done(arc2_done), .arc_side(arc2_side), .arc_start(arc2_start), .arc_end(arc2_end),
+			.arc_done(arc2_done && moof2_bytes == 0), .arc_side(arc2_side), .arc_start(arc2_start), .arc_end(arc2_end),
 			.arc_whole(arc2_whole), .trk_cells(trk2_cells), .cyl(disk2_cyl),
 			.dec_addr(dec2_addr), .dec_bit(dec2_bit), .enc_idle(enc2_idle), .hold(enc2_hold),
-			.mem_req(de2_req), .mem_addr(de2_addr), .mem_wdata(de2_wdata), .mem_ack(de2_ack),
+			.mem_req(sector2_req), .mem_addr(sector2_addr), .mem_wdata(sector2_data), .mem_ack(de2_ack),
 			.cm_done(cm2_done), .cm_blk(cm2_blk), .cm_ready(cm2_ready),
 			.dbg());
 
@@ -292,13 +325,18 @@ module portable_floppy #(
 			.clk(clk), .reset_n(reset_n),
 			.img_mounted(img_mounted[1]), .loading(flp2_loading), .write_ok(!flp2_readonly),
 			.dc42(flp2_dc42), .img_tags(img2_tags), .img_800k(img2_800k), .file_blks(flp2_blks),
-			.cm_done(cm2_done), .cm_blk(cm2_blk), .cm_ready(cm2_ready),
+			.moof(moof2_bytes != 0),
+			.cm_done(moof2_commit || cm2_done), .cm_blk(moof2_commit ? moof2_lba : {1'b0, cm2_blk}), .cm_ready(cm2_ready),
 			.flush_req(disk2_eject),
 			.hdr_addr(hdr2_addr), .hdr_data(hdr2_data),
 			.mem_req(wr2_req), .mem_addr(wr2_addr), .mem_rdata(wr2_rdata), .mem_ack(wr2_ack),
 			.sd_lba(flp2_wr_lba), .sd_wr(flp2_sd_wr), .sd_ack(sd_ack[1]),
 			.sd_buff_addr(sd_buff_addr), .sd_buff_din(sd_buff_din_ext),
 			.busy(flp2_wr_busy), .dbg());
+
+		assign de2_req   = moof2_req || sector2_req;
+		assign de2_addr  = moof2_req ? moof2_addr : sector2_addr;
+		assign de2_wdata = moof2_req ? moof2_data : sector2_data;
 	end else begin : noext
 		// an empty DB-19: RD reads the pull-up, the ROM's probes find no drive
 		assign fdhd2_sense     = 1'b1;
