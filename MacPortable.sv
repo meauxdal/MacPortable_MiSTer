@@ -89,14 +89,16 @@ localparam CONF_STR = {
 	// match MacLC.sv's.
 	"SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	"-;",
-	// Model, Portable LCD, CPU, Memory and Internal floppy are sampled at reset.
+	// Model, Portable LCD, Memory and Internal floppy are sampled at reset.
 	// Model picks the Mac ROM: v1 (boot0.rom, Portable M5120 and backlit
 	// M5126) or v2 (boot1.rom, the PowerBook 100's patched ROM). Memory is
 	// the 1 MB on the board plus an expansion card, up to 9 MB (MAME offers
-	// all but 3 MB); bits 1-4, where the Plus model list was.
+	// all but 3 MB); bits 1-4, where the Plus model list was. Bits 13-14
+	// held the old 68000/68010/68020 choice and are free; a saved config
+	// may still have them set, so a new option there must treat that as
+	// harmless.
 	"OJ,Model,Portable,PowerBook 100;",
 	"H4OU,Portable LCD,Original,Backlit;",
-	"ODE,CPU,68000,68010,68020;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
 	// The Portable has no power switch: after a PMU reset it waits for a key
 	// press, as the real machine does. Automatic presses one for you.
@@ -193,7 +195,6 @@ reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
 reg       status_backlit;
 reg       status_floppy_disconnected;
 reg [3:0] status_mem;    // Memory index: ramMB - 1
-reg [1:0] status_cpu;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
 reg       n_reset = 0;
 always @(posedge clk_sys) begin
@@ -211,7 +212,6 @@ always @(posedge clk_sys) begin
 			status_model <= status[19];
 			status_backlit <= status[30];
 			status_floppy_disconnected <= status[31];
-			status_cpu <= status[14:13];
 		end
 		else begin
 			n_reset <= 1;
@@ -741,7 +741,6 @@ end
 wire osd_pending = (status[19]    != status_model) |
                    (status[31]   != status_floppy_disconnected) |
                    (!status[19] && (status[30] != status_backlit)) |
-                   (status[14:13] != status_cpu)   |
                    (status[4:1]   != status_mem)   |
                    pram_mount_deferred;
 
@@ -868,36 +867,6 @@ assign _cpuDTACK = _cpuAS || vpa_cycle || memory_timing_hold ||
                    (memory_access && !memoryReady) ||
                    (selectSWIM && !swimReady) || scsi_bus_hold || scc_bus_hold;
 
-wire        is68000       = status_cpu == 0;
-
-assign      _cpuReset_o   = is68000 ? fx68_reset_n : tg68_reset_n;
-assign      _cpuRW        = is68000 ? fx68_rw : tg68_rw;
-assign      _cpuAS        = is68000 ? fx68_as_n : tg68_as_n;
-assign      _cpuUDS       = is68000 ? fx68_uds_n : tg68_uds_n;
-assign      _cpuLDS       = is68000 ? fx68_lds_n : tg68_lds_n;
-assign      E_falling     = is68000 ? fx68_E_falling : tg68_E_falling;
-assign      E_rising      = is68000 ? fx68_E_rising : tg68_E_rising;
-assign      _cpuVMA       = is68000 ? fx68_vma_n : tg68_vma_n;
-assign      cpuFC[0]      = is68000 ? fx68_fc0 : tg68_fc0;
-assign      cpuFC[1]      = is68000 ? fx68_fc1 : tg68_fc1;
-assign      cpuFC[2]      = is68000 ? fx68_fc2 : tg68_fc2;
-assign      cpuAddr[23:1] = is68000 ? fx68_a : tg68_a[23:1];
-assign      cpuDataOut    = is68000 ? fx68_dout : tg68_dout;
-
-wire        fx68_rw;
-wire        fx68_as_n;
-wire        fx68_uds_n;
-wire        fx68_lds_n;
-wire        fx68_E_falling;
-wire        fx68_E_rising;
-wire        fx68_vma_n;
-wire        fx68_fc0;
-wire        fx68_fc1;
-wire        fx68_fc2;
-wire [15:0] fx68_dout;
-wire [23:1] fx68_a;
-wire        fx68_reset_n;
-
 `ifdef PORTABLE_FLOPPY_TRACE
 wire [31:0] floppy_trace_d0;
 wire        floppy_trace_event, floppy_trace_tx;
@@ -912,20 +881,20 @@ fx68k fx68k (
 	.enPhi1     ( clk16_en_p ),
 	.enPhi2     ( clk16_en_n ),
 
-	.eRWn       ( fx68_rw ),
-	.ASn        ( fx68_as_n ),
-	.LDSn       ( fx68_lds_n ),
-	.UDSn       ( fx68_uds_n ),
+	.eRWn       ( _cpuRW ),
+	.ASn        ( _cpuAS ),
+	.LDSn       ( _cpuLDS ),
+	.UDSn       ( _cpuUDS ),
 	.E          ( ),
 	.E_div      ( 1'b1 ),
-	.E_PosClkEn ( fx68_E_falling ),
-	.E_NegClkEn ( fx68_E_rising ),
-	.VMAn       ( fx68_vma_n ),
-	.FC0        ( fx68_fc0 ),
-	.FC1        ( fx68_fc1 ),
-	.FC2        ( fx68_fc2 ),
+	.E_PosClkEn ( E_falling ),
+	.E_NegClkEn ( E_rising ),
+	.VMAn       ( _cpuVMA ),
+	.FC0        ( cpuFC[0] ),
+	.FC1        ( cpuFC[1] ),
+	.FC2        ( cpuFC[2] ),
 	.BGn        ( ),
-	.oRESETn    ( fx68_reset_n ),
+	.oRESETn    ( _cpuReset_o ),
 	.oHALTEDn   ( ),
 	.DTACKn     ( _cpuDTACK ),
 	.VPAn       ( _cpuVPA ),
@@ -937,58 +906,11 @@ fx68k fx68k (
 	.IPL1n      ( _cpuIPL[1] ),
 	.IPL2n      ( _cpuIPL[2] ),
 	.iEdb       ( dataControllerDataOut ),
-	.oEdb       ( fx68_dout ),
-	.eab        ( fx68_a )
+	.oEdb       ( cpuDataOut ),
+	.eab        ( cpuAddr[23:1] )
 `ifdef PORTABLE_FLOPPY_TRACE
 	, .trace_d0(floppy_trace_d0), .trace_disk_event(floppy_trace_event)
 `endif
-);
-
-wire        tg68_rw;
-wire        tg68_as_n;
-wire        tg68_uds_n;
-wire        tg68_lds_n;
-wire        tg68_E_rising;
-wire        tg68_E_falling;
-wire        tg68_vma_n;
-wire        tg68_fc0;
-wire        tg68_fc1;
-wire        tg68_fc2;
-wire [15:0] tg68_dout;
-wire [31:0] tg68_a;
-wire        tg68_reset_n;
-
-tg68k tg68k (
-	.clk        ( clk_sys      ),
-	.reset      ( !_cpuReset ),
-	.phi1       ( clk16_en_p ),
-	.phi2       ( clk16_en_n ),
-	.cpu        ( {status_cpu[1], |status_cpu} ),
-
-	.dtack_n    ( _cpuDTACK  ),
-	.rw_n       ( tg68_rw    ),
-	.as_n       ( tg68_as_n  ),
-	.uds_n      ( tg68_uds_n ),
-	.lds_n      ( tg68_lds_n ),
-	.fc         ( { tg68_fc2, tg68_fc1, tg68_fc0 } ),
-	.reset_n    ( tg68_reset_n ),
-
-	.E          (  ),
-	.E_div      ( 1'b1 ),
-	.E_PosClkEn ( tg68_E_falling ),
-	.E_NegClkEn ( tg68_E_rising  ),
-	.vma_n      ( tg68_vma_n ),
-	.vpa_n      ( _cpuVPA ),
-
-	.br_n       ( 1'b1    ),
-	.bg_n       (  ),
-	.bgack_n    ( 1'b1 ),
-
-	.ipl        ( _cpuIPL ),
-	.berr       ( 1'b0 ),
-	.din        ( dataControllerDataOut ),
-	.dout       ( tg68_dout ),
-	.addr       ( tg68_a )
 );
 
 portableVideo lcd (
@@ -1221,7 +1143,7 @@ portable_floppy #(.EXT_DRIVE(1)) flp
 
 `ifdef PORTABLE_FLOPPY_TRACE
 portable_floppy_trace floppy_trace (
-	.clk(clk_sys), .reset(!pll_locked), .cpu_running(_cpuReset && is68000),
+	.clk(clk_sys), .reset(!pll_locked), .cpu_running(_cpuReset),
 	.bus_ack(!_cpuDTACK), .cpu_read(_cpuRW), .cpu_fc(cpuFC),
 	.cpu_addr({cpuAddr[23:1], 1'b0}), .cpu_data(dataControllerDataOut),
 	.swim_read(swimReady && _cpuRW), .cstin_read(floppy_trace_cstin),

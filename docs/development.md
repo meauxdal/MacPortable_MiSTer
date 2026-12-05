@@ -4,7 +4,7 @@ Work in progress: a core for the Macintosh Portable (M5120, 1989) and later its 
 
 ## Base
 
-The core starts from MacPlus_MiSTer (meauxdal fork, branch `525`, merged with its history so upstream fixes can still come across). That brings the fx68k/TG68K 68000, VIA, SCC, NCR5380 SCSI, SWIM/FDHD floppy, shared Mac OSD and TV525 output. The original MacPlus readme is kept in [docs/macplus-readme.md](macplus-readme.md).
+The core starts from MacPlus_MiSTer (meauxdal fork, branch `525`, merged with its history so upstream fixes can still come across). That brings the fx68k 68000 (the TG68K 68010/68020 option has since been dropped: the Portable only ever had a 68000), VIA, SCC, NCR5380 SCSI, SWIM/FDHD floppy, shared Mac OSD and TV525 output. The original MacPlus readme is kept in [docs/macplus-readme.md](macplus-readme.md).
 
 ## What the Portable needs beyond the Plus/SE
 
@@ -78,6 +78,6 @@ Changes from 0.275 to 0.289 that touch the Portable, checked against the core on
 
 `sh sim/bus/run.sh` uses Icarus Verilog to check SDRAM slot completion, late strobes, direction changes and floppy arbitration in isolation.
 
-`sim/system/run.sh [ms]` runs the real `MacPortable.sv` top under Verilator in WSL, with the real Mac ROM and PMU firmware from `rom/`. `sim/system/stubs.sv` stands in for the PLL, `hps_io` (which plays Main's boot ROM downloads), the SDRAM and the TG68K, and GHDL converts `rtl/via6522.vhd` for the sim only. It needs `verilator` 5.x and `ghdl`, builds in `~/macportable_syssim`, and runs about 13 ms of simulated time per second before the 68000 starts, a little slower after. Power on is Automatic, so the 68000 starts at about 0.7 s; the self-tests run until about 4.7 s and the disk search starts at about 5 s. `MODEL=1` selects the backlit / PowerBook 100 ROM.
+`sim/system/run.sh [ms]` runs the real `MacPortable.sv` top under Verilator in WSL, with the real Mac ROM and PMU firmware from `rom/`. `sim/system/stubs.sv` stands in for the PLL, `hps_io` (which plays Main's boot ROM downloads), and the SDRAM, and GHDL converts `rtl/via6522.vhd` for the sim only. It needs `verilator` 5.x and `ghdl`, builds in `~/macportable_syssim`, and runs about 13 ms of simulated time per second before the 68000 starts, a little slower after. Power on is Automatic, so the 68000 starts at about 0.7 s; the self-tests run until about 4.7 s and the disk search starts at about 5 s. `MODEL=1` selects the backlit / PowerBook 100 ROM.
 
 It leaves three files in the build folder: `io.log` (every 68000 I/O access, repeats folded, with the nearest program fetch), `pc.log` (the busiest 256-byte code pages per 50 ms, so a stall shows as one page taking every fetch) and `screen.pbm` (video RAM at the end). Declare registers with initializers at module scope, not inside `always` blocks: Verilator reinitializes a block-local declaration on every pass, unlike Quartus.

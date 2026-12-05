@@ -1,6 +1,6 @@
 // tb_top.sv -- whole-core simulation of MacPortable.sv under Verilator.
 //
-// Runs the real emu top (stand-ins for the PLL, hps_io, SDRAM and TG68K in
+// Runs the real emu top (stand-ins for the PLL, hps_io and SDRAM in
 // stubs.sv) with the real Mac ROM and PMU firmware, and writes to the run
 // folder:
 //   io.log      every 68000 access to I/O (anything but RAM, ROM and video
