@@ -79,9 +79,6 @@ localparam CONF_STR = {
 	"S2,DSKIM*DC*,Floppy 1;",
 	// No external drive during development (EXT_DRIVE(0) below):
 	// "S3,DSKIM*DC*,Floppy 2;",
-	// acts like a disk's write-protect tab. 
-	// Sampled at insert; toggling it only affects the next mount
-	"D3O9,Floppy Write Protect,Off,On;",
 	"-;",
 	"SC0,HDAIMGVHD,SCSI disk (ID 6);",
 	"SC1,HDAIMGVHD,SCSI disk (ID 5);",
@@ -92,7 +89,6 @@ localparam CONF_STR = {
 	"SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	"-;",
 	// Model, Portable LCD, CPU, Memory and Internal floppy are sampled at reset.
-	// Speed applies live.
 	// Model picks the Mac ROM: v1 (boot0.rom, Portable M5120 and backlit
 	// M5126) or v2 (boot1.rom, the PowerBook 100's patched ROM). Memory is
 	// the 1 MB on the board plus an expansion card, up to 9 MB (MAME offers
@@ -101,7 +97,6 @@ localparam CONF_STR = {
 	"H4OU,Portable LCD,Original,Backlit;",
 	"ODE,CPU,68000,68010,68020;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
-	"O5,Speed,16MHz,8MHz;",
 	// The Portable has no power switch: after a PMU reset it waits for a key
 	// press, as the real machine does. Automatic presses one for you.
 	"OL,Power on,Key press,Automatic;",
@@ -154,9 +149,6 @@ localparam CONF_STR = {
 			// so all options will get default values on first start.
 	"V,v",`BUILD_DATE
 };
-
-// 16 MHz, the Portable's own clock, is index 0 so it is the default
-wire status_turbo = ~status[5];
 
 // OSD divisor in quarters. The ADB path applies the 100/180 ratio.
 reg [5:0] mouse_div_quarters;
@@ -745,7 +737,6 @@ end
 // Bit set = item unavailable, which is what uppercase D reads as.
 // Bit 2 shows "Changes pending" until reset latches the hardware settings
 // or loads a PRAM image mounted from the OSD.
-// Speed, CD and the other options apply live.
 wire osd_pending = (status[19]    != status_model) |
                    (status[31]   != status_floppy_disconnected) |
                    (!status[19] && (status[30] != status_backlit)) |
@@ -754,8 +745,7 @@ wire osd_pending = (status[19]    != status_model) |
                    pram_mount_deferred;
 
 // Bit 4 hides the Portable LCD choice for the PowerBook 100.
-// Bit 3 keeps the existing Floppy Write Protect menu state.
-assign status_menumask = {11'd0, status[19], 1'b1, osd_pending, 2'b00};
+assign status_menumask = {11'd0, status[19], 1'b0, osd_pending, 2'b00};
 			  
 //
 // Serial Ports
@@ -798,7 +788,7 @@ assign UART_DTR = UART_DSR;
 // interconnects
 // CPU
 wire clk8, _cpuReset, _cpuReset_o, _cpuUDS, _cpuLDS, _cpuRW, _cpuAS;
-wire clk8_en_p, clk8_en_n;
+wire clk8_en_p;
 wire clk16_en_p, clk16_en_n;
 wire _cpuVMA, _cpuVPA, _cpuDTACK;
 wire E_rising, E_falling;
@@ -867,12 +857,6 @@ wire [15:0] flpDataOut;
 wire        swimReady;
 wire        flp_hdsel, flp_drvsel;
 
-// OSD Floppy Write Protect: every image mounts read-only
-wire floppy_lock = status[9];
-
-wire        cpu_en_p      = status_turbo ? clk16_en_p : clk8_en_p;
-wire        cpu_en_n      = status_turbo ? clk16_en_n : clk8_en_n;
-
 // The VIA model uses the CPU's synchronous E-clock cycle. Interrupt
 // acknowledges also use VPA for autovectors.
 wire vpa_cycle = selectVIA || cpuFC == 3'b111;
@@ -924,15 +908,15 @@ fx68k fx68k (
 	.clk        ( clk_sys ),
 	.extReset   ( !_cpuReset ),
 	.pwrUp      ( !_cpuReset ),
-	.enPhi1     ( cpu_en_p   ),
-	.enPhi2     ( cpu_en_n   ),
+	.enPhi1     ( clk16_en_p ),
+	.enPhi2     ( clk16_en_n ),
 
 	.eRWn       ( fx68_rw ),
 	.ASn        ( fx68_as_n ),
 	.LDSn       ( fx68_lds_n ),
 	.UDSn       ( fx68_uds_n ),
 	.E          ( ),
-	.E_div      ( status_turbo ),
+	.E_div      ( 1'b1 ),
 	.E_PosClkEn ( fx68_E_falling ),
 	.E_NegClkEn ( fx68_E_rising ),
 	.VMAn       ( fx68_vma_n ),
@@ -976,8 +960,8 @@ wire        tg68_reset_n;
 tg68k tg68k (
 	.clk        ( clk_sys      ),
 	.reset      ( !_cpuReset ),
-	.phi1       ( cpu_en_p  ),
-	.phi2       ( cpu_en_n  ),
+	.phi1       ( clk16_en_p ),
+	.phi2       ( clk16_en_n ),
 	.cpu        ( {status_cpu[1], |status_cpu} ),
 
 	.dtack_n    ( _cpuDTACK  ),
@@ -989,7 +973,7 @@ tg68k tg68k (
 	.reset_n    ( tg68_reset_n ),
 
 	.E          (  ),
-	.E_div      ( status_turbo ),
+	.E_div      ( 1'b1 ),
 	.E_PosClkEn ( tg68_E_falling ),
 	.E_NegClkEn ( tg68_E_rising  ),
 	.vma_n      ( tg68_vma_n ),
@@ -1023,7 +1007,7 @@ addrController_top ac0
 	.clk(clk_sys),
 	.clk8(clk8),
 	.clk8_en_p(clk8_en_p),
-	.clk8_en_n(clk8_en_n),
+	.clk8_en_n(),
 	.clk16_en_p(clk16_en_p),
 	.clk16_en_n(clk16_en_n),
 	.cpuAddr(cpuAddr), 
@@ -1033,7 +1017,7 @@ addrController_top ac0
 	._cpuAS(_cpuAS),
 	._cpuReset(_cpuReset),
 	.ramMB(ramMB),
-	.cpuTurbo(status_turbo),
+	.cpuTurbo(1'b1),
 	.powerbook100(status_model),
 	.memoryAddr(memoryAddr),
 	.memoryLatch(memoryLatch),
@@ -1203,7 +1187,7 @@ portable_floppy #(.EXT_DRIVE(0)) flp
 
 	.img_mounted(img_mounted[3:2]),
 	.img_size(img_size),
-	.img_readonly(img_readonly | floppy_lock),
+	.img_readonly(img_readonly),
 	.sd_lba_int(sd_lba[2]),
 	.sd_lba_ext(sd_lba[3]),
 	.sd_rd(flp_sd_rd),

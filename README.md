@@ -20,6 +20,8 @@ Both Macintosh Portable LCD revisions use `boot0.rom`. Set **Portable LCD** to *
 
 The Portable has no power switch: after loading the core, press a key to turn it on. To skip that, set OSD "Power on" to Automatic.
 
+**Floppy 1** allows writes when MiSTer opens the image as writable. Images opened read-only appear write-protected to the Mac.
+
 **Advanced → Mouse Speed Divisor** applies immediately. Smaller numbers move the pointer farther. The default is **8**, and the full range is **1/4** (fastest) through **12** (slowest).
 
 Development notes are in [docs/development.md](docs/development.md).
