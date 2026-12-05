@@ -7,6 +7,12 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## System 6.0.8 About the Finder at 9 MB (reported 2026-12-04)
+
+- The user reported that Apple menu → About the Finder consistently crashes on `LC608LC.hda` with 9 MB expected. The [MiSTer screenshot](hw/system-608-about-finder-9mb.png) shows “Sorry, a system error occurred. Memory Manager error”. The RBF tag and latched RAM size were unspecified.
+- MAME 0.289 (`macprtb`, original Portable ROM) booted fresh copies of the archived `LC608LC.hda` as a SCSI disk. At 9 MB the same menu showed the same bomb dialog and `$0AF0` held `$0021` (33, `negZcbFreeErr`). At 8 MB the About window opened, showing System 6.0.8, Finder 6.1.8 and 8,192K total. [Apple's system error reference](https://dev.os9.ca/techpubs/mac/pdf/Operating_System_Utilities/System_Error.pdf#page=9)
+- A report from a physical 9 MB Macintosh Portable M5120 describes the same System 6.0.8 error and a workaround using a RAM disk of at least 1 MB. The original Portable's 9 MB RAM address range is documented by Apple. Use 8 MB and Apply and reset for this System 6 image. The 8 MB setting on MiSTer and the RAM disk workaround on this image remain unverified. [Physical Portable report](https://tinkerdifferent.com/threads/dynamic-engineering-portable-pds-ram-card.5086/#post-44876) · [Apple hardware guide](https://vintageapple.org/inside_o/pdf/Guide_to_Macintosh_Family_Hardware_2nd_Edition_1990.pdf#page=244)
+
 ## Snow reference test (reported 2026-12-04)
 
 - With the original Macintosh Portable ROM, the user ran System 6.0.4 from 800K floppies and successfully inserted and formatted a floppy in Snow. No floppy issues were reported during this test.
