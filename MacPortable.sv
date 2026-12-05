@@ -108,7 +108,7 @@ localparam CONF_STR = {
 	"P1,Video;",
 	"P1-;",
 	`ifdef MAC_TV525
-	"P1O1A1B,Deflicker,Strong,Mild,Off;",
+	"P1OQR,Deflicker,Strong,Mild,Off;",
 	`endif
 	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
