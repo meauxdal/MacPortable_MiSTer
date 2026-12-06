@@ -13,7 +13,7 @@ module tb_scc;
 	wire [2:0] ipl_n;
 	reg via_n = 1, switch_irq = 0;
 	integer b_writes = 0;
-	always @(posedge clk) if (dc.s.wr_data_b) b_writes <= b_writes + 1;
+	always @(posedge clk) if (dc.s.dat_wr && !dc.s.a1) b_writes <= b_writes + 1;
 
 	addrDecoder decode(.address(addr), ._cpuAS(as_n), .memoryOverlayOn(1'b0),
 		.ramMB(4'd1), .selectSCC(selected));
@@ -92,14 +92,18 @@ module tb_scc;
 
 		cycle(24'hFD8004, 0, 8'h35, 2, 55, result);
 		write_reg(0, 8, 8'h59);
-		if (b_writes != 2 || dc.s.tx_data_b !== 8'h59)
+		if (b_writes != 2 || dc.s.chb.tbuf !== 8'h59)
 			$fatal(1, "Direct and indirect B data writes must strobe once each");
 
-		write_reg(0, 1, 8'h01);
+		// The ROM's calibration order ($902416): the BRG runs before Zero
+		// Count is enabled, since Zero Count reads 1 while the BRG is off,
+		// and Reset Ext/Status reopens the latch.
 		write_reg(0, 12, 8'hFF);
 		write_reg(0, 13, 8'hFF);
-		write_reg(0, 15, 8'h02);
 		write_reg(0, 14, 8'h01);  // BRG from the board's RTxCB pin.
+		write_reg(0, 15, 8'h02);
+		cycle(24'hFD8000, 0, 8'h10, 2, 55, result);
+		write_reg(0, 1, 8'h01);
 		write_reg(0, 9, 8'h08);
 		via_n = 0;
 		expect_ipl(3'b110);

@@ -6,7 +6,8 @@ set_global_assignment -name VERILOG_FILE rtl/se30_scsi.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/cd_audio.sv
 set_global_assignment -name VERILOG_FILE rtl/cd_mix.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/adb_bus.sv
-set_global_assignment -name VERILOG_FILE rtl/scc.v
+set_global_assignment -name VERILOG_FILE rtl/se30_scc.v
+set_global_assignment -name VERILOG_FILE rtl/se30_scc_chan.v
 set_global_assignment -name VERILOG_FILE rtl/uart/txuart.v
 set_global_assignment -name VERILOG_FILE rtl/uart/rxuart.v
 set_global_assignment -name VERILOG_FILE rtl/se30_swim.v

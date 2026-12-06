@@ -149,8 +149,6 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	wire [7:0] sccDataOut;
 	wire [7:0] scsiDataOut;
 	wire scsiIrq;
-	// SCC DCD A/B carried the Plus mouse; the Portable's trackball is on ADB
-	wire mouseX1 = 1'b0, mouseY1 = 1'b0;
 	
 	wire ascIrq;
 	wire [15:0] ascDataOut;
@@ -183,7 +181,7 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	// CPU-side data output mux
 	assign cpuDataOut = selectSWIM ? swimDataOut :
 							  selectVIA ? viaDataOut :
-							  selectSCC ? {_cpuUDS ? 8'hFF : sccReadData, 8'hEF} :
+							  selectSCC ? {_cpuUDS ? 8'hFF : sccDataOut, 8'hEF} :
 							  selectSCSI ? { scsiDataOut, 8'hEF } :
 							  selectVRAM ? vramDataOut :
 							  selectASC ? ascDataOut :
@@ -434,7 +432,6 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	// the end of the bus cycle, including while other devices are accessed.
 	reg [5:0] sccRecovery;
 	reg sccDone;
-	reg [7:0] sccReadData;
 	wire sccSelected = selectSCC && !_cpuUDS;
 	wire sccAccess = sccSelected && !sccDone && sccRecovery == 0;
 	assign scc_bus_hold = selectSCC && !sccDone && (!_cpuUDS || _cpuLDS);
@@ -442,37 +439,62 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 		if (!_cpuReset) begin
 			sccDone <= 0;
 			sccRecovery <= 0;
-			sccReadData <= 0;
 		end else begin
 			if (!selectSCC) sccDone <= 0;
-			if (sccAccess) begin
-				sccDone <= 1;
-				sccReadData <= sccDataOut;
-			end
+			if (sccAccess) sccDone <= 1;
 			if (sccAccess || (sccDone && sccSelected)) sccRecovery <= 6'd57;
 			else if (sccRecovery != 0) sccRecovery <= sccRecovery - 1'b1;
 		end
 	end
 
-	scc s(
+	// The SCC: db0's 8530 (rtl/se30_scc.v, rtl/se30_scc_chan.v).  Its read
+	// byte is latched on the strobe and held until the next read, so the
+	// CPU sees it once scc_bus_hold drops.
+	//
+	// Clocks.  PCLK is C8M (CPU / 2, as MAME has it).  RTxCB shares PCLK's
+	// net on both boards (docs/memory-map.md).  RTxCA's routing is not
+	// traced; it gets the 3.672 MHz C3.7M that Apple's Hardware Overview
+	// lists for the Portable and that the Serial Driver's baud constants
+	// assume (TC 10 = 9600 baud), so the modem port runs at the rate the
+	// Mac asks for.  C3.7M is 15/128 of clk32, the SE/30's C3M.
+	reg [1:0] c8mCount = 2'd0;	// C8M's level: high for 2 of its 4 clocks
+	always @(posedge clk32) c8mCount <= clk8_en_p ? 2'd0 : c8mCount + (c8mCount != 2'd3);
+	wire c8mLevel = c8mCount < 2'd2;
+	reg [6:0] c3mAcc = 7'd0;
+	reg c3mLevel = 1'b0;
+	always @(posedge clk32) begin
+		c3mAcc <= c3mAcc + 7'd15;
+		c3mLevel <= c3mAcc[6];
+	end
+
+	// The ports, as the line receivers present them (empty: RxD 1, HSKi
+	// 1, GPi 0).  Channel A is the modem port on the MiSTer UART: HSKi is
+	// UART_CTS (active low, like /CTS), and the Mac's DTR (HSKo) goes out
+	// as UART_RTS (active low).  Channel B, the printer port, has no pins.
+	// TxD idles at mark while the transmitter is off, so it isn't gated on
+	// /RTS (the line driver's enable).
+	wire sccHskoA;
+	assign serialRTS = !sccHskoA;
+	se30_scc s(
 		.clk(clk32),
-		.cep(clk8_en_p),
-		.cen(sccAccess),
-		.reset_hw(~_cpuReset),
-		.cs(sccSelected),
+		.pclk_en(clk8_en_p),
+		.rtxca(c3mLevel),
+		.rtxcb(c8mLevel),
+		.reset_n(_cpuReset),
+		.stb(sccAccess),
+		.rd(_cpuRW),
+		.a1(cpuAddrRegLo[0]),	// A/B: 1 = channel A
+		.a2(cpuAddrRegLo[1]),	// D/C: 1 = data
 		// D8-D15 carry both reads ($FD0000) and writes ($FD8000).
-		.we(!_cpuRW),
-		.rs(cpuAddrRegLo), 
 		.wdata(cpuDataIn[15:8]),
 		.rdata(sccDataOut),
-		._irq(_sccIrq),
-		.dcd_a(mouseX1),
-		.dcd_b(mouseY1),
-		.wreq(sccWReq),
-		.txd(serialOut),
-		.rxd(serialIn),
-		.cts(serialCTS),
-		.rts(serialRTS)
-		);
+		.irq_n(_sccIrq),
+		.w_req_n(sccWReq),
+		.a_rxd(serialIn), .a_hski(serialCTS), .a_gpi(1'b0),
+		.b_rxd(1'b1), .b_hski(1'b1), .b_gpi(1'b0),
+		.a_txd(serialOut), .a_txd_en(), .a_hsko(sccHskoA),
+		.b_txd(), .b_txd_en(), .b_hsko(),
+		.dbg()
+	);
 				
 endmodule

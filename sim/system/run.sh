@@ -49,7 +49,7 @@ verilator --binary --timing -j 0 -O3 --x-assign fast --x-initial fast \
 	"$REPO/sys/video_freak.sv" "$REPO/sys/math.sv" "$R/se30_via.v" \
 	"$R/fx68k/fx68k.sv" "$R/fx68k/fx68kAlu.sv" "$R/fx68k/uaddrPla.sv" \
 	"$R/scsi.v" "$R/se30_ncr53c80.v" "$R/se30_scsi.v" "$R/cd_audio.sv" "$R/cd_mix.v" \
-	"$R/adb_bus.sv" "$R/scc.v" \
+	"$R/adb_bus.sv" "$R/se30_scc.v" "$R/se30_scc_chan.v" \
 	"$R/uart/txuart.v" "$R/uart/rxuart.v" "$R/portable_pc_trace.sv" \
 	"$R/se30_swim.v" "$R/se30_fdhd.v" "$R/se30_flp_loader.v" \
 	"$R/se30_flp_encoder.v" "$R/se30_flp_decoder.v" "$R/se30_flp_sdwriter.v" \
