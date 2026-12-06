@@ -5,8 +5,7 @@
 #   sh sim/system/run.sh [ms] [extra plusargs...]
 #   MODEL=1 sh sim/system/run.sh 2000      # backlit / PowerBook 100 ROM
 #
-# Needs verilator (5.x) and ghdl (for rtl/via6522.vhd, converted to Verilog
-# here; the FPGA build keeps using the VHDL). Builds in $WORK (default
+# Needs verilator (5.x). Builds in $WORK (default
 # ~/macportable_syssim, outside the repo) and leaves io.log, pc.log and
 # screen.pbm there; see tb_top.sv for what they hold.
 set -e
@@ -29,12 +28,6 @@ od -An -v -tx1 -w1 "$ROM" > boot0.hex
 od -An -v -tx1 -w1 "$REPO"/rom/PMU*.bin > boot2.hex
 cp "$REPO/rtl/fx68k/microrom.mem" "$REPO/rtl/fx68k/nanorom.mem" .
 
-if [ ! -f via6522.v ] || [ "$REPO/rtl/via6522.vhd" -nt via6522.v ]; then
-	ghdl -a --std=08 -fsynopsys -frelaxed "$REPO/rtl/via6522.vhd"
-	ghdl synth --std=08 -fsynopsys -frelaxed --out=verilog via6522 \
-		> via6522.v 2>/dev/null
-fi
-
 # EXT_DRIVE=0: build a copy of the top with no external floppy drive, as
 # MAME's macprtb has, so the two can be compared access for access
 TOP="$REPO/MacPortable.sv"
@@ -53,11 +46,11 @@ verilator --binary --timing -j 0 -O3 --x-assign fast --x-initial fast \
 	--top-module tb_top -Mdir obj -o Vtb \
 	-I"$REPO" -I"$R" -I"$R/pmu" -I"$R/fx68k" \
 	"$REPO/sim/system/stubs.sv" "$REPO/sim/system/tb_top.sv" \
-	"$REPO/sys/video_freak.sv" "$REPO/sys/math.sv" via6522.v \
+	"$REPO/sys/video_freak.sv" "$REPO/sys/math.sv" "$R/se30_via.v" \
 	"$R/fx68k/fx68k.sv" "$R/fx68k/fx68kAlu.sv" "$R/fx68k/uaddrPla.sv" \
 	"$R/scsi.v" "$R/ncr5380.sv" "$R/cd_audio.sv" "$R/cd_mix.v" \
 	"$R/adb_bus.sv" "$R/scc.v" \
-	"$R/uart/txuart.v" "$R/uart/rxuart.v" \
+	"$R/uart/txuart.v" "$R/uart/rxuart.v" "$R/portable_pc_trace.sv" \
 	"$R/se30_swim.v" "$R/se30_fdhd.v" "$R/se30_flp_loader.v" \
 	"$R/se30_flp_encoder.v" "$R/se30_flp_decoder.v" "$R/se30_flp_sdwriter.v" \
 	"$R/se30_flp_dkmux.v" "$R/portable_floppy.sv" \

@@ -241,9 +241,6 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	// VIA
 	wire [7:0] via_pa_i, via_pa_o, via_pa_oe;
 	wire [7:0] via_pb_i, via_pb_o, via_pb_oe;
-	wire viaIrq;
-
-	assign _viaIrq = ~viaIrq;
 
 	// Portable VIA wiring (MAME macprtb): port A is the PMU data bus, port
 	// B carries the PMU handshake and the floppy head select.
@@ -325,42 +322,57 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 
 	assign viaDataOut[7:0] = 8'hEF;
 
-	via6522 via(
-		.clock      (clk32),
-		.rising     (E_rising),
-		.falling    (E_falling),
-		.reset      (!_cpuReset),
+	// The VIA: the SE/30's se30_via.v (db0), Apple's VIA Cell spec with the
+	// R6522's dropped features restored, in place of the Plus lineage's
+	// via6522.vhd, whose IFR write erased an edge arriving on the same
+	// clock (workspace notes/mac-components.md, VIA row).  OR_FULL_BYTE:
+	// the Portable's VIA is a discrete 6522 that stores a whole ORA/ORB
+	// write, and the ROM loads ORB before it sets DDRB.
+	//
+	// fx68k's E enables are named the other way round here: E_falling is
+	// E_PosClkEn, the clock E rises on, and E_rising is E_NegClkEn, E's
+	// last high clock (fx68k.sv, eCntr 5 and 9).  via_e rebuilds E's level
+	// for the timers.  The access strobe is the clock E rises in a VMA
+	// cycle, where the Plus VIA acted: fx68k ends a VPA cycle before E's
+	// last high clock (it stops at eCntr 8), so AS, and selectVIA with it,
+	// is already gone there.  A load still skips the E fall after it, so
+	// the counters start as on the 6522 (se30_via.v, THE BUS).
+	reg via_e = 0;
+	always @(posedge clk32)
+		if (!_cpuReset) via_e <= 0;
+		else if (E_falling) via_e <= 1;
+		else if (E_rising) via_e <= 0;
+	wire via_strobe = E_falling && !_cpuVMA;
 
-		.addr       (cpuAddrRegHi),
-		.wen        (selectVIA && !_cpuVMA && !_cpuRW),
-		.ren        (selectVIA && !_cpuVMA &&  _cpuRW),
-		.data_in    (cpuDataIn[15:8]),
-		.data_out   (viaDataOut[15:8]),
+	se30_via #(.OR_FULL_BYTE(1)) via(
+		.clk        (clk32),
+		.c16_en     (1'b1),
+		.reset_n    (_cpuReset),
+		.e_clk      (via_e),
 
-		.phi2_ref   (),
+		.sel        (selectVIA),
+		.strobe     (via_strobe),
+		.rs         (cpuAddrRegHi),
+		.rw         (_cpuRW),
+		.wdata      (cpuDataIn[15:8]),
+		.rdata      (viaDataOut[15:8]),
+		.irq_n      (_viaIrq),
 
-		//-- pio --
-		.port_a_o   (via_pa_o),
-		.port_a_t   (via_pa_oe),
-		.port_a_i   (via_pa_i),
+		.pa_in      (via_pa_i),
+		.pa_out     (via_pa_o),
+		.pa_oe      (via_pa_oe),
+		.pb_in      (via_pb_i),
+		.pb_out     (via_pb_o),
+		.pb_oe      (via_pb_oe),
 
-		.port_b_o   (via_pb_o),
-		.port_b_t   (via_pb_oe),
-		.port_b_i   (via_pb_i),
+		.ca1        (_vblank),
+		.ca2_in     (onesec), .ca2_out (), .ca2_oe (),
+		.cb1_in     (pmint_n), .cb1_out (), .cb1_oe (),
+		.cb2_in     (scsiIrq), .cb2_out (), .cb2_oe (),   // active-high NCR5380 IRQ
 
-		//-- handshake pins
-		.ca1_i      (_vblank),
-		.ca2_i      (onesec),
-
-		.cb1_i      (pmint_n),
-		.cb2_i      (scsiIrq), // active-high NCR5380 IRQ
-		.cb2_o      (cb2_o),
-		.cb2_t      (cb2_t),
-
-		.irq        (viaIrq)
+		.dbg_ifr    (),
+		.dbg_ier    ()
 	);
-
-	wire cb2_o, cb2_t;
 
 	// The CPU GLU leaves 1.8 us between SCC cycles (Portable Developer
 	// Notes, p. 5-34). Round up to 57 clocks at 31.3344 MHz. Count from
