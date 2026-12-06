@@ -141,6 +141,10 @@ localparam CONF_STR = {
 	// bit 17, not the freed bit 6: a saved "Floppy Write On" left bit 6 set
 	"P2OH,Swap Alt/Win keys,No,Yes;",
 	"P2-;",
+	// the MiSTer UART: the SCC's modem port, or the CPU sampler
+	// (rtl/portable_pc_trace.sv) for finding where a hang spins
+	"P2O[38],Serial port,Modem,CPU trace;",
+	"P2-;",
 	// the programmer's switches on the Portable's left side (bits 28-29,
 	// never used before)
 	"P2RS,Reset switch;",
@@ -775,7 +779,10 @@ assign serialIn =  UART_RXD;
 `ifdef PORTABLE_FLOPPY_TRACE
 assign UART_TXD = floppy_trace_tx;
 `else
-assign UART_TXD = serialOut;
+// OSD Serial port: the SCC's modem port, or the CPU sampler
+// (rtl/portable_pc_trace.sv)
+wire pc_trace_tx;
+assign UART_TXD = status[38] ? pc_trace_tx : serialOut;
 `endif
 //assign UART_RTS = UART_CTS;
 assign UART_RTS = serialRTS ;
@@ -1148,6 +1155,15 @@ portable_floppy #(.EXT_DRIVE(1)) flp
 	, .trace_drive(floppy_trace_drive), .trace_cstin_read(floppy_trace_cstin)
 `endif
 );
+
+`ifndef PORTABLE_FLOPPY_TRACE
+portable_pc_trace pc_trace (
+	.clk(clk_sys), .reset(!pll_locked), .cpu_running(_cpuReset),
+	.as_n(_cpuAS), .rw(_cpuRW), .fc(cpuFC), .addr({cpuAddr[23:1], 1'b0}),
+	.din(dataControllerDataOut), .dout(cpuDataOut), .ipl_n(_cpuIPL),
+	.tx(pc_trace_tx)
+);
+`endif
 
 `ifdef PORTABLE_FLOPPY_TRACE
 portable_floppy_trace floppy_trace (
