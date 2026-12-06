@@ -175,9 +175,14 @@ module tb_pmu;
 		if (power[7] || sound_off || disp_blank)
 			$fatal(1, "running with P0=%02x sound_off=%b disp_blank=%b",
 			       power, sound_off, disp_blank);
+		// the battery code ($EA5E) runs once a second, on the one-second
+		// pulse (P3 bit 4 low)
+		@(negedge glue.onesec);
+		// the fast-charge state machine ($21) steps once a second too: a full
+		// battery goes 0 -> 1 (HICHG on) -> 2 -> 3 (HICHG off)
+		repeat (3) @(negedge glue.onesec);
 		#200_000_000;
-		// battery status ($1D): bit 0 charger connected, 3 dead, 4 low; the
-		// full battery ends the fast charge (HICHG) within a few ticks
+		// battery status ($1D): bit 0 charger connected, 3 dead, 4 low
 		if (glue.pmu.ram['h1D][0] !== 1'b1 || glue.pmu.ram['h1D][4:3] !== 2'b00 ||
 		    glue.pmu.ram['h1E] !== 8'hFF || glue.p1_out[5])
 			$fatal(1, "battery status %02x, level %02x, HICHG %b",
@@ -192,6 +197,46 @@ module tb_pmu;
 		if (power[7]) $fatal(1, "SYS_PWR/ high after the reset switch");
 		power_checked = 1;
 		$display("PASS: charger path, rails on, reset switch restarts the 68000");
+	end
+
+	// +check_sleep (no key press, about 4 s): in the power-off loop at
+	// $F0EA, the same loop the sleep command ($7F) ends in, STOP CLK halts
+	// the PMU until each 60 Hz edge, so its clock ($25-$28) advances one
+	// second per second, the one-second output (P3 bit 4) toggles once per
+	// second, and the PMU runs only a small fraction of its cycles.
+	longint cycles = 0;
+	always @(posedge clk) if (glue.pmu.cycle_ce) cycles <= cycles + 1;
+	integer onesec_edges = 0;
+	reg     onesec_d = 0;
+	always @(posedge clk) begin
+		onesec_d <= glue.onesec;
+		if (glue.onesec && !onesec_d) onesec_edges <= onesec_edges + 1;
+	end
+
+	reg sleep_checked = 0;
+	initial if ($test$plusargs("check_sleep")) begin
+		reg [31:0] t0, t1;
+		longint    c0, c1;
+		integer    edges0;
+		wait (!reset);
+		#500_000_000;
+		if (!power[7] || cpu_run) $fatal(1, "not powered off: P0=%02x", power);
+		// measure from the first second onwards
+		wait (pmu_time != 0);
+		#100_000_000;
+		t0 = pmu_time; c0 = cycles; edges0 = onesec_edges;
+		#(64'd3_000_000_000);
+		t1 = pmu_time; c1 = cycles;
+		$display("power-off loop, 3 s: clock %0d -> %0d, %0d one-second edges, %0d PMU cycles (%0d free-running)",
+		         t0, t1, onesec_edges - edges0, c1 - c0, 3 * 983040);
+		if (t1 - t0 < 2 || t1 - t0 > 4)
+			$fatal(1, "PMU clock advanced %0d s in 3 s", t1 - t0);
+		if (onesec_edges - edges0 < 2 || onesec_edges - edges0 > 4)
+			$fatal(1, "%0d one-second edges in 3 s", onesec_edges - edges0);
+		if (c1 - c0 > 3 * 983040 / 10)
+			$fatal(1, "PMU ran %0d cycles in 3 s: STOP CLK not stopping it", c1 - c0);
+		sleep_checked = 1;
+		$display("PASS: STOP CLK halts the PMU between 60 Hz ticks; clock keeps time");
 	end
 
 	string romfile;
@@ -229,8 +274,6 @@ module tb_pmu;
 	end
 
 	// trace each instruction fetch: cycle count, PC, A X Y S P
-	longint cycles = 0;
-	always @(posedge clk) if (glue.pmu.cycle_ce) cycles <= cycles + 1;
 
 	always @(posedge clk)
 		if (!reset && glue.pmu.cpu.state == 5'd2 && !(glue.pmu.cpu.irq && !glue.pmu.cpu.P[2]))
@@ -264,6 +307,8 @@ module tb_pmu;
 			$fatal(1, "PMU did not complete power-on in %0d ms", ms);
 		if ($test$plusargs("check_power") && !power_checked)
 			$fatal(1, "power check did not finish in %0d ms", ms);
+		if ($test$plusargs("check_sleep") && !sleep_checked)
+			$fatal(1, "sleep check did not finish in %0d ms", ms);
 		if ($test$plusargs("check_pram") && !pram_checked)
 			$fatal(1, "PRAM check did not finish in %0d ms", ms);
 		test_passed = 1;

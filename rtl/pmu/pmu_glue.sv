@@ -193,6 +193,23 @@ module pmu_glue
 	wire adb_pull = p4_dir[0] & p4_out[0];
 	wire adb_line = ~adb_pull & adb_dev_n;
 
+	// STOP CLK (P1 bit 2). The power-off and sleep loop at $F0EA calls the
+	// 60 Hz tick routine ($EB97: RTC, one-second clock), then pulses the
+	// pin low and high ($F0F2-$F0F4). The rising edge stops the PMU's own
+	// 3.9 MHz clock; the next rising edge of the 60 Hz clock restarts it,
+	// and it carries on from where it stopped (Portable Developer Notes,
+	// pp. 6-2-6-3). Without this the loop would run the tick routine
+	// thousands of times per second and race the clock. The pin idles low
+	// ($E8AD), so the restore of P1 at wake ($F11E) can't stop the clock.
+	wire stop_pin = p1_dir[2] & p1_out[2];
+	reg  stop_pin_d = 1'b0, tick60_d = 1'b0, clk_stop = 1'b0;
+	always @(posedge clk) begin
+		stop_pin_d <= stop_pin;
+		tick60_d   <= tick60;
+		if (reset || (tick60 && !tick60_d)) clk_stop <= 1'b0;
+		else if (stop_pin && !stop_pin_d)   clk_stop <= 1'b1;
+	end
+
 	m50753 pmu
 	(
 		.clk        ( clk ),
@@ -229,6 +246,7 @@ module pmu_glue
 		.ad_value   ( 8'hFF ),
 		.int1       ( tick60 ),
 		.int2       ( reset_sw ),
+		.clk_stop   ( clk_stop ),
 		.cycle_ce   (  )
 	);
 
