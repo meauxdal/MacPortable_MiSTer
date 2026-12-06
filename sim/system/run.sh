@@ -20,10 +20,10 @@ cd "$WORK"
 
 if [ "$MODEL" = 1 ]; then
 	ROM="$REPO/rom/Macintosh Portable (backlit), PowerBook 100 (1991-06-06) [96645F9C].rom"
-	STATUS=00280000
+	STATUS=${STATUS:-00280000}
 else
 	ROM="$REPO/rom/Macintosh Portable (1989-02) [96CA3846].rom"
-	STATUS=00200000
+	STATUS=${STATUS:-00200000}
 fi
 od -An -v -tx1 -w1 "$ROM" > boot0.hex
 od -An -v -tx1 -w1 "$REPO"/rom/PMU*.bin > boot2.hex

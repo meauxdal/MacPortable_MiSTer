@@ -13,7 +13,8 @@
 // and prints the last 48 jump targets at the end.
 //
 // Plusargs: +ms=<simulated milliseconds> (default 1500), +report_ms=<n>,
-// +status=<hex> (OSD status bits; see stubs.sv).
+// +status=<hex> (OSD status bits; see stubs.sv), +screen_ms=<n> (also dump
+// video RAM to screen_<ms>.pbm every n ms).
 
 `timescale 1ps/1ps
 
@@ -255,16 +256,18 @@ module tb_top;
 		finish_run();
 	end
 
-	task automatic finish_run();
+	// ---- optional screen dumps every +screen_ms: screen_<ms>.pbm ----
+	integer screen_ms = 0;
+	initial void'($value$plusargs("screen_ms=%d", screen_ms));
+	always begin
+		#(64'd1_000_000_000);
+		if (screen_ms > 0 && int'($realtime / 1e9) % screen_ms == 0)
+			dump_screen($sformatf("screen_%0d.pbm", int'($realtime / 1e9)));
+	end
+
+	task automatic dump_screen(string name);
 		integer f;
-		$display("[%0t ps] end of run; last PC fetch %06h", $time, last_pc);
-		$write("last jump targets, oldest first:");
-		for (int i = 0; i < 48; i++) begin
-			if (i % 8 == 0) $write("\n ");
-			$write(" %06h", jumps[(jump_i + i) % 48]);
-		end
-		$write("\n");
-		f = $fopen("screen.pbm", "w");
+		f = $fopen(name, "w");
 		$fwrite(f, "P1\n640 400\n");
 		for (int a = 0; a < 16000; a++) begin
 			reg [15:0] w;
@@ -273,6 +276,17 @@ module tb_top;
 			if (a % 40 == 39) $fwrite(f, "\n");
 		end
 		$fclose(f);
+	endtask
+
+	task automatic finish_run();
+		$display("[%0t ps] end of run; last PC fetch %06h", $time, last_pc);
+		$write("last jump targets, oldest first:");
+		for (int i = 0; i < 48; i++) begin
+			if (i % 8 == 0) $write("\n ");
+			$write(" %06h", jumps[(jump_i + i) % 48]);
+		end
+		$write("\n");
+		dump_screen("screen.pbm");
 		if (repeat_n) $fwrite(io_f, "    ... x%0d\n", repeat_n + 1);
 		$fclose(io_f);
 		$fclose(pc_f);

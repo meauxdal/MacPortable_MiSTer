@@ -7,6 +7,17 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## System 7 boots stall; phantom disk gone (reported 2026-12-05)
+
+- Phantom disk: “the phantom disk bug is solved, it doesn't happen anymore.” The RBF tag was unspecified.
+- System 6.0.4 through 6.0.8 boot. Every System 7 tried stalls, and Extensions off doesn't help:
+  - Mac OS 7.5.3 from SCSI or CD: stops about 5-10% into the progress bar.
+  - Mac OS 7.5.3 from floppy: sat at Welcome to Macintosh, then after a long time showed a new progress bar and reached the desktop.
+  - System 7.0.1 installer floppy: stops at Welcome to Macintosh.
+  - System 7.1.1 installer floppy: stops at the desktop before icons, menus or windows are drawn.
+- At the desktop the machine is not frozen: the cursor follows the trackball, but nothing else advances. The user: “it is very slow but i'm not thinking it is ever going to advance further than chilling on the desktop with a mobile mouse cursor.”
+- Reference: MAME 0.289 `macprtb` at 2 MB boots the same System 7.0.1 Install 1 floppy to “Welcome to the Apple Installer” by about 80 s emulated (Welcome to Macintosh at about 31-50 s, menu bar at about 55 s). At 1 MB, 7.0.1 and 7.1 both say they need more memory.
+
 ## System 6.0.8 About the Finder at 9 MB (reported 2026-12-04)
 
 - The user reported that Apple menu → About the Finder consistently crashes on `LC608LC.hda` with 9 MB expected. The [MiSTer screenshot](hw/system-608-about-finder-9mb.png) shows “Sorry, a system error occurred. Memory Manager error”. The RBF tag and latched RAM size were unspecified.
