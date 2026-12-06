@@ -866,6 +866,7 @@ wire selectVRAM, selectASC, selectPDSID, selectNone;
 wire [3:0] ramMB = (status_mem > 4'd8) ? 4'd9 : status_mem + 4'd1;
 wire        scsi_bus_hold; // SCSI access not done: the GLU's DRQ handshake
 wire        scc_bus_hold;
+wire        asc_bus_hold;
 wire [15:0] dataControllerDataOut;
 
 // the floppy stack (rtl/portable_floppy.sv) on SDRAM extra slot 3: one
@@ -891,7 +892,8 @@ assign _cpuVPA = !vpa_cycle;
 wire memory_access = selectRAM || (selectROM && _cpuRW);
 assign _cpuDTACK = _cpuAS || vpa_cycle || memory_timing_hold ||
                    (memory_access && !memoryReady) ||
-                   (selectSWIM && !swimReady) || scsi_bus_hold || scc_bus_hold;
+                   (selectSWIM && !swimReady) || scsi_bus_hold || scc_bus_hold ||
+                   asc_bus_hold;
 
 `ifdef PORTABLE_FLOPPY_TRACE
 wire [31:0] floppy_trace_d0;
@@ -1016,6 +1018,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 (
 	.clk32(clk_sys), 
 	.clk8_en_p(clk8_en_p),
+	.clk16_en_p(clk16_en_p),
 	.E_rising(E_rising),
 	.E_falling(E_falling),
 	._systemReset(n_reset),
@@ -1038,6 +1041,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.cpuDataOut(dataControllerDataOut), 	
 	.scsi_bus_hold(scsi_bus_hold),
 	.scc_bus_hold(scc_bus_hold),
+	.asc_bus_hold(asc_bus_hold),
 	.cpuAddrRegHi(cpuAddr[12:9]),
 	.cpuAddrRegMid(cpuAddr[6:4]),  // for SCSI
 	.cpuAddrRegLo(cpuAddr[2:1]),		

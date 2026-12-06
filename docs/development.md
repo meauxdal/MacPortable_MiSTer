@@ -70,7 +70,7 @@ Changes from 0.275 to 0.289 that touch the Portable, checked against the core on
 - **SWIM wait states**. 0.289 adds five CPU cycles to every SWIM access based on the Mac II driver (MAME commit `fc09efbad`). The core waits for the SWIM register strobe to complete at C16M. A fixed Portable-specific delay still needs hardware evidence.
 - **M50753 INT1/INT2**: the request flag now also clears when the line is released. The core's PMU model latches the INT1 request on the vertical blank edge and the firmware clears it, the same in effect.
 - **VIA**: timer counters start at `$FFFF` rather than 0 and survive reset. The core's `via6522.vhd` already starts them from its reset pattern.
-- **ASC**: rewritten per variant and corrected against Doug Brown's ASCTester measurements (commit afed5d318). Compare `portableASC.sv` with it, and with the SE/30 core's `se30_asc.v`, when the sound work resumes.
+- **ASC**: rewritten per variant and corrected against Doug Brown's ASCTester measurements (commit afed5d318). The core now runs db0's SE/30 `rtl/se30_asc.v` with three hardware-backed changes listed in its header (half empty at 513 to 512, kept through a refill, and a FIFO clear that sets no flags, which Snow 37e0168e found hangs System 7.5.5's first sampled sound). The Portable wiring is in `rtl/dataController_top.sv`: D8-D15 only, A0 = /UDS.
 - **SCSI pseudo-DMA helper**: read FIFO handling changed (bytes kept across phase checks). The core uses its own NCR5380 model, so this is reference only.
 - **SCC**: receive clocking and receive interrupts reworked; RR2 is unchanged.
 

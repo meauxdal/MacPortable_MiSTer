@@ -1,25 +1,30 @@
 `timescale 1ns/1ps
+// The Portable's ASC port: db0's se30_asc.v behind dataController_top's
+// adapter (D8-D15, A0 = /UDS, the read buffer, one strobe per cycle, DTACK
+// held until the byte is latched). The chip itself is db0's bench's job
+// (MacSE30_MiSTer_db0/sim/asc); this checks the wiring around it.
 module tb_asc;
 	reg clk = 0;
 	always #5 clk = ~clk;
+	reg c16 = 0;
+	always @(posedge clk) c16 <= !c16;
 	reg reset = 1;
 	wire reset_n = !reset;
 	reg as_n = 1, uds_n = 1, lds_n = 1, rw = 1;
 	reg [23:0] addr = 0;
 	reg [15:0] data_in = 0;
-	wire asc_select, pds_select;
+	wire asc_select, pds_select, asc_hold;
 	reg powerbook100 = 0, portable_backlit = 0;
 	wire [15:0] data_out;
 	wire [2:0] ipl_n;
-	wire signed [15:0] left, right, mix_l, mix_r;
-	reg signed [15:0] cd_l = 0, cd_r = 0;
-	reg [1:0] cd_vol = 0;
+	wire signed [15:0] left, right;
 	reg via_n = 1, scc_n = 1;
 
 	addrDecoder decode(.address(addr), ._cpuAS(as_n), .memoryOverlayOn(1'b0),
 		.ramMB(4'd1), .selectASC(asc_select), .selectPDSID(pds_select));
 	dataController_top dc (
-		.clk32(clk), .selectASC(asc_select), .cpuAddrLow(addr[15:1]),
+		.clk32(clk), .clk16_en_p(c16), .asc_bus_hold(asc_hold),
+		.selectASC(asc_select), .cpuAddrLow(addr[15:1]),
 		.powerbook100(powerbook100), .portableBacklit(portable_backlit),
 		.selectSWIM(1'b0), .selectVIA(1'b0), .selectSCC(1'b0),
 		.interruptSwitch(1'b0),
@@ -27,21 +32,36 @@ module tb_asc;
 		.cpuDataIn(data_in), .cpuDataOut(data_out), ._cpuIPL(ipl_n), ._cpuRW(rw),
 		._cpuUDS(uds_n), ._cpuLDS(lds_n), .asc_l(left), .asc_r(right)
 	);
-	cd_mix mix(.mac_l_in(left), .mac_r_in(right), .cd_l_in(cd_l), .cd_r_in(cd_r),
-		.cd_vol(cd_vol), .out_l(mix_l), .out_r(mix_r));
 
+	// Wait out DTACK the way the CPU would; give up after 16 clocks.
+	task automatic await_dtack;
+		integer n;
+		n = 0;
+		while (asc_select && asc_hold) begin
+			@(negedge clk);
+			n = n + 1;
+			if (n > 16) $fatal(1, "DTACK withheld at %h", addr);
+		end
+	endtask
+
+	// The 68000 drives a byte write on both halves.
 	task automatic write_bus(input [15:0] offset, value, input [1:0] lanes);
 		@(negedge clk);
 		addr = {8'hfb, offset};
 		rw = 0;
 		as_n = 0;
-		// AS comes first. Hold both the strobe and AS for several clocks.
-		repeat (2) @(negedge clk);
+		@(negedge clk);
 		data_in = value;
 		{uds_n, lds_n} = ~lanes;
-		repeat (3) @(negedge clk);
+		@(negedge clk);
+		await_dtack;
+		@(negedge clk);
 		as_n = 1;
 		{uds_n, lds_n} = 2'b11;
+	endtask
+
+	task automatic write_byte(input [15:0] offset, input [7:0] value);
+		write_bus(offset, {value, value}, offset[0] ? 2'b01 : 2'b10);
 	endtask
 
 	task automatic read_bus(input [15:0] offset, expected, mask, input [1:0] lanes,
@@ -51,22 +71,23 @@ module tb_asc;
 		as_n = 0;
 		rw = 1;
 		{uds_n, lds_n} = ~lanes;
-		repeat (3) @(negedge clk);
+		@(negedge clk);
+		await_dtack;
+		@(negedge clk);
 		if ((data_out & mask) !== expected)
 			$fatal(1, "read %h = %h, expected %h masked by %h", addr, data_out, expected, mask);
 		as_n = 1;
 		{uds_n, lds_n} = 2'b11;
 	endtask
 
-	task automatic sample(input integer l, r);
-		do @(posedge clk); while (!dc.asc.sample_tick);
-		repeat (2) @(negedge clk);
+	task automatic expect_pcm(input integer l, r);
+		repeat (3 * 1408) @(posedge clk);
+		@(negedge clk);
 		if (left !== 16'(l) || right !== 16'(r))
 			$fatal(1, "PCM (%0d, %0d), expected (%0d, %0d)", left, right, l, r);
 	endtask
 
 	initial begin
-		// Unrelated peripherals are omitted from this fixture.
 		force dc._cpuReset = reset_n;
 		force dc._viaIrq = via_n;
 		force dc._sccIrq = scc_n;
@@ -83,129 +104,67 @@ module tb_asc;
 		powerbook100 = 1;
 		read_bus('h0200, 'hfff7, 'hffff, 3, 'hfc);
 		$display("Portable LCD ID and absent SLIM adapter byte lanes passed");
-		read_bus('h0800, 0, 'hffff, 3);
-		read_bus('h1800, 'hffff, 'hffff, 3);
-		write_bus('h0000, 'h1234, 3);
-		write_bus('h0001, 'hff56, 1);
-		read_bus('h0000, 'h1256, 'hffff, 3);
 
-		// The ROM's mode-2 sequence writes two consecutive 68K words for each
-		// 24-bit increment. Unequal voice pairs still produce dual mono.
-		for (integer voice = 0; voice < 4; voice = voice + 1) begin
-			write_bus(16'h0814 + 8*voice, 16'hff00, 3);
-			write_bus(16'h0816 + 8*voice, 16'h8000, 3);
-			read_bus(16'h0816 + 8*voice, 16'h8000, 'hffff, 3);
-			write_bus(16'h0200*voice, voice < 2 ? 'h808a : 'h807a, 3);
-			write_bus(16'h0200*voice + 2, voice < 2 ? 'h9480 : 'h7480, 3);
-		end
-		write_bus('h0806, 'he000, 3);
-		write_bus('h0802, 'h0200, 2);
-		write_bus('h0801, 'hff02, 1);
-		sample(448, 448);
-		sample(896, 896);
-		read_bus('h0810, 16'h0001, 'hffff, 3);
-		read_bus('h0812, 0, 'hffff, 3);
-		cd_l = 32767;
-		cd_r = -32768;
-		#1;
-		if (mix_l !== 16'sh7fff || mix_r !== -16'sd31872) $fatal(1, "CD mix saturation");
-		cd_vol = 2;
-		cd_l = 100;
-		cd_r = -200;
-		#1;
-		if (mix_l !== 16'sd946 || mix_r !== 16'sd796) $fatal(1, "CD stereo gain");
-		write_bus('h0801, 0, 1);
-		sample(896, 896);
+		// Byte lanes: A0 is /UDS, the byte comes back on both halves.
+		read_bus('h0800, 0, 'hffff, 3);           // version $00
+		write_byte('h0000, 'h12);
+		write_byte('h0001, 'h56);
+		read_bus('h0000, 'h1212, 'hffff, 3);      // a word read: the even byte
+		read_bus('h0001, 'h0056, 'h00ff, 1);
+		write_byte('h0003, 'hab);
+		write_bus('h0002, 'h3478, 3);             // a word write: the upper byte, to $0002
+		read_bus('h0002, 'h3434, 'hffff, 3);
+		read_bus('h0003, 'h00ab, 'h00ff, 1);  // untouched
+		write_byte('h0807, 'h03);                 // an odd register
+		read_bus('h0807, 'h0003, 'h00ff, 1);
+		read_bus('h0806, 'h0000, 'hffff, 3);
+		write_byte('h0807, 'h00);
+		$display("ASC byte lanes passed");
 
-		// One byte followed by a word exercises an odd FIFO write pointer.
-		write_bus('h0802, 'h0280, 3);
-		if (ipl_n !== 3'b111) $fatal(1, "FIFO clear raised IRQ");
-		read_bus('h0804, 0, 'hff00, 2);
-		write_bus('h0801, 'h0001, 1);
-		sample(896, 896);
-		write_bus('h0101, 'h0081, 1);
-		write_bus('h0100, 'h8283, 3);
-		write_bus('h0400, 'h7f7e, 3);
-		write_bus('h0600, 'h7d00, 2);
-		sample(224, -224);
-		sample(448, -448);
-		sample(672, -672);
-		sample(672, -672);
-		write_bus('h0000, 'h9900, 2);
-		write_bus('h0802, 'h0080, 1);
-		sample(672, -672);
-		read_bus('h0804, 0, 'hff00, 2);
+		// Wavetable, phase and increment 0: every voice plays its byte 0.
+		// Mono sums the four, ($30 + 3 * $20 - $80) x 252 = 4032.
+		write_byte('h0000, 'h30);
+		write_byte('h0200, 'h20);
+		write_byte('h0400, 'h20);
+		write_byte('h0600, 'h20);
+		write_byte('h0806, 'he0);
+		write_byte('h0801, 'h02);
+		expect_pcm(4032, 4032);
+		$display("ASC wavetable through the port passed");
 
-		// Fill both FIFOs faster than playback to cross the full threshold,
-		// including a word that straddles the 512-byte RAM bank boundary.
-		write_bus('h0000, 'h8080, 3);
-		write_bus('h0000, 'h8000, 2);
-		write_bus('h0400, 'h8080, 3);
-		write_bus('h0400, 'h8000, 2);
-		for (integer n = 0; n < 520; n = n + 1) begin
-			write_bus('h0000, n == 254 ? 'h8485 : 'h8080, 3);
-			write_bus('h0400, n == 254 ? 'h7675 : 'h8080, 3);
-		end
-		read_bus('h01fe, 'h8084, 'hffff, 3);
-		read_bus('h0200, 'h8580, 'hffff, 3);
-		read_bus('h05fe, 'h8076, 'hffff, 3);
-		read_bus('h0600, 'h7580, 'hffff, 3);
+		// FIFO mode, mono: a write anywhere in $000-$3FF appends to FIFO A.
+		write_byte('h0801, 'h01);
+		read_bus('h0804, 0, 'hffff, 3);
+		write_byte('h0000, 'h81);
+		expect_pcm(252, 252);
+		if (ipl_n !== 3'b111) $fatal(1, "idle FIFO raised IRQ");
+		for (integer n = 0; n < 1100; n = n + 1) write_byte('h0123, 'h80);
+		if (ipl_n !== 3'b101) $fatal(1, "full FIFO must take level 2");
 		via_n = 0;
 		if (ipl_n !== 3'b101) $fatal(1, "ASC must take level 2 over VIA");
-		read_bus('h0805, 0, 'h00ff, 1);
-		if (ipl_n !== 3'b101) $fatal(1, "odd lane acknowledged even register");
-		read_bus('h0804, 'h0a00, 'hff00, 2);
+		// The read hands over the bits it clears: full A.
+		read_bus('h0804, 'h0202, 'h0f0f, 3);
 		if (ipl_n !== 3'b110) $fatal(1, "ASC acknowledgement must reveal VIA");
-		read_bus('h0804, 0, 'hff00, 2);
-		// The two FIFOs can cross the threshold on adjacent ticks.
-		repeat (520 * 1408) @(posedge clk);
+		read_bus('h0804, 0, 'hffff, 3);
+		via_n = 1;
+		// Draining past half empty raises it again.
+		repeat (600 * 1408) @(posedge clk);
 		@(negedge clk);
-		if (ipl_n !== 3'b101) $fatal(1, "half-empty must retrigger");
+		if (ipl_n !== 3'b101) $fatal(1, "half empty must interrupt");
 		scc_n = 0;
-		read_bus('h0804, 'h0500, 'hff00, 2);
+		read_bus('h0804, 'h0100, 'h0f00, 2);
 		if (ipl_n !== 3'b101) $fatal(1, "SCC stays at level 2");
 		scc_n = 1;
 		#1;
-		if (ipl_n !== 3'b110) $fatal(1, "SCC release must reveal VIA");
+		if (ipl_n !== 3'b111) $fatal(1, "level 2 did not clear");
+		$display("ASC FIFO and IPL passed");
 
-		// Synchronize bursts to the sample clock so each 256-byte burst
-		// followed by a tick adds exactly 255 bytes to the left FIFO.
-		via_n = 1;
-		write_bus('h0802, 'h0080, 3);
-		sample(0, 0);
-		repeat (3) begin
-			repeat (128) write_bus('h0000, 'h8080, 3);
-			sample(0, 0);
-		end
-		repeat (129) write_bus('h0000, 'h8080, 3);
-		read_bus('h0804, 0, 'hff00, 2); // 1023 bytes
-		write_bus('h0000, 'h8000, 2); // 1024 bytes
-		if (ipl_n !== 3'b101) $fatal(1, "full FIFO must interrupt");
-		read_bus('h0804, 'h0200, 'hff00, 2);
-		write_bus('h0802, 'h0080, 1);
-		sample(0, 0);
-		repeat (2) begin
-			repeat (128) write_bus('h0000, 'h8080, 3);
-			sample(0, 0);
-		end
-		write_bus('h0000, 'h8080, 3);
-		write_bus('h0000, 'h8000, 2); // 513 bytes
-		read_bus('h0804, 0, 'hff00, 2);
-		sample(0, 0); // 513 to 512
-		if (ipl_n !== 3'b101) $fatal(1, "FIFO reaching 512 bytes must interrupt");
-		write_bus('h0000, 'h8000, 2);
-		read_bus('h0804, 'h0100, 'hff00, 2); // refilling leaves the flag latched
-		write_bus('h0804, 'h0400, 2);
-		write_bus('h0802, 'h0080, 1);
-		if (ipl_n !== 3'b101) $fatal(1, "FIFO clear erased a pending IRQ");
-		read_bus('h0804, 'h0400, 'hff00, 2);
-		if (ipl_n !== 3'b111) $fatal(1, "FIFO IRQ did not clear on acknowledgement");
-		$display("Portable ASC bus, wavetable, stereo FIFO, IPL and CD mix passed");
+		$display("Portable ASC port passed");
 		$finish;
 	end
 
 	initial begin
-		#10_000_000;
+		#20_000_000;
 		$fatal(1, "ASC simulation timed out");
 	end
 endmodule

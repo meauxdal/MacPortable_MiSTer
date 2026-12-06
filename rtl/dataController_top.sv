@@ -2,6 +2,7 @@ module dataController_top(
 	// clocks:
 	input clk32,					// clk_sys, 31.3344 MHz (2x the Plus dot clock)
 	input clk8_en_p,
+	input clk16_en_p,		// C16M, the ASC's clock
 	input E_rising,
 	input E_falling,
 
@@ -28,6 +29,7 @@ module dataController_top(
 	// SCSI access not done (the DRQ handshake) -> MacPortable.sv withholds DTACK
 	output        scsi_bus_hold,
 	output        scc_bus_hold,
+	output        asc_bus_hold,
 
 	// CD-DA pair from the SCSI CD target's audio engine. Exact zeros when not
 	// playing; MacPortable.sv sums them into the Mac's audio through rtl/cd_mix.v.
@@ -150,17 +152,47 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	wire [7:0] scsiDataOut;
 	wire scsiIrq;
 	
-	wire ascIrq;
-	wire [15:0] ascDataOut;
-	wire signed [15:0] ascL, ascR;
+	// ASC (344S0063): db0's SE/30 rtl/se30_asc.v, verbatim. Its data pins are
+	// D8-D15 and its A0 is /UDS, with A1-A11 on A1-A11; a 74AC244 copies
+	// D8-D15 to D0-D7 on reads (schematic 050-0219 sheet 10, after Snow
+	// 866909dd). So a byte access reaches the register at its address, and a
+	// word access the even one only: a write takes the upper byte, a read
+	// returns the byte on both halves. The 68000 puts a byte write on both
+	// halves, so D8-D15 carries it at either address.
+	// One strobe per bus cycle, on a C16M edge after the address has been on
+	// the bus a clock (the chip's buffer read is registered). The read byte
+	// is latched there, since a read of $804 clears it, and DTACK waits.
+	wire ascIrq_n;
+	wire [7:0] ascRdata;
+	wire [15:0] ascL, ascR;
+	reg  [7:0] ascReadByte;
+	reg  ascSeen, ascDone;
+	wire ascCycle = selectASC && (!_cpuUDS || !_cpuLDS);
+	wire ascStrobe = ascSeen && !ascDone;
+	always @(posedge clk32) begin
+		if (!ascCycle) begin
+			ascSeen <= 0;
+			ascDone <= 0;
+		end else begin
+			ascSeen <= 1;
+			if (ascStrobe && clk16_en_p) begin
+				ascDone <= 1;
+				ascReadByte <= ascRdata;
+			end
+		end
+	end
+	assign asc_bus_hold = selectASC && !ascDone;
+	wire [15:0] ascDataOut = {ascReadByte, ascReadByte};
+	wire ascIrq = !ascIrq_n;
 	wire pmuSoundOff;	// SYS_PWR/ or SOUND PWR/ off: no sound
-	assign asc_l = pmuSoundOff ? 16'sd0 : ascL;
-	assign asc_r = pmuSoundOff ? 16'sd0 : ascR;
-	portableASC asc (
-		.clk(clk32), .reset(!_cpuReset), .selectASC(selectASC),
-		.cpuAddr(cpuAddrLow), .cpuDataIn(cpuDataIn), .cpuDataOut(ascDataOut),
-		.cpuRW(_cpuRW), .uds_n(_cpuUDS), .lds_n(_cpuLDS),
-		.irq(ascIrq), .sample_l(ascL), .sample_r(ascR)
+	assign asc_l = pmuSoundOff ? 16'sd0 : $signed(ascL);
+	assign asc_r = pmuSoundOff ? 16'sd0 : $signed(ascR);
+	se30_asc asc (
+		.clk(clk32), .c16_en(clk16_en_p), .reset_n(_cpuReset),
+		.sel(selectASC), .strobe(ascStrobe), .rw(_cpuRW),
+		.addr({cpuAddrLow[11:1], _cpuUDS}), .wdata(cpuDataIn[15:8]),
+		.rdata(ascRdata), .irq_n(ascIrq_n),
+		.audio_l(ascL), .audio_r(ascR), .dbg()
 	);
 
 	// The Misc GLU drives IPL2 independently. IPL1 suppresses the VIA's
