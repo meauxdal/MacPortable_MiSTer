@@ -30,8 +30,8 @@
 //   is 0 (the target refuses WRITE).
 //
 // THE PORTABLE'S CHANGES (MacPortable_MiSTer)
-//   The disks keep the IDs the core always gave them (DISK0_ID, DISK1_ID:
-//   6 and 5); the CD takes cd_enable from the OSD (low: it never answers,
+//   The disks sit at IDs 0 and 1 (DISK0_ID, DISK1_ID), as current MiSTer
+//   Mac cores do; the CD takes cd_enable from the OSD (low: it never answers,
 //   the bus as a disks-only build); with CD_AUDIO the CD target runs the
 //   MacPlus core's rtl/cd_audio.sv, whose samples leave on cd_snd_l/r.
 

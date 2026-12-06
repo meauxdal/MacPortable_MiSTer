@@ -228,7 +228,7 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	assign memoryDataOut = cpuDataIn;
 
 	// SCSI: db0's SE/30 set (rtl/se30_scsi.v: the 53C80 in se30_ncr53c80.v,
-	// the scsi.v targets). The disks at IDs 6 and 5, the CD-ROM at ID 3.
+	// the scsi.v targets). The disks at IDs 0 and 1, the CD-ROM at ID 3.
 	//
 	// The CPU side is the GLU's. $F90000-$F9FFFF selects the chip, A6-A4 the
 	// register, A9 the DACK window ($F90200, the ROM's SCSIDMA and SCSIHsk
@@ -280,7 +280,7 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 		assign sd_buff_din[si] = scsi_sd_buff_din[16*si +: 16];
 	end endgenerate
 
-	se30_scsi #(.DISK0_ID(3'd6), .DISK1_ID(3'd5), .CDROM_EN(1), .CD_AUDIO(1),
+	se30_scsi #(.DISK0_ID(3'd0), .DISK1_ID(3'd1), .CDROM_EN(1), .CD_AUDIO(1),
 	            .CD_CLK_HZ(32'd31_334_400)) scsi (
 		.clk(clk32),
 		.reset_n(_cpuReset),

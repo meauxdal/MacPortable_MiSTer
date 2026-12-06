@@ -81,8 +81,8 @@ localparam CONF_STR = {
 	// Use a fresh status bit so an old hidden option cannot lock the drive.
 	"O[36],Floppy Write Protect,Off,On;",
 	"-;",
-	"SC0,HDAIMGVHD,SCSI disk (ID 6);",
-	"SC1,HDAIMGVHD,SCSI disk (ID 5);",
+	"SC0,HDAIMGVHD,SCSI disk (ID 0);",
+	"SC1,HDAIMGVHD,SCSI disk (ID 1);",
 	// SCSI ID 3: data CDs and audio CDs alike. CUE/BIN/CHD/TOAST are
 	// flattened host-side by Main_MiSTer's support/mac to 2048-byte sectors;
 	// audio tracks are played by rtl/cd_audio.sv. The extension list must
@@ -243,7 +243,7 @@ wire pmu_disp_blank;           // the PMU's DISP BLANK/, for the 640x400 video
 
 ///////////////////////////////////////////////////
 
-// SCSI targets: index 0/1 the disks at IDs 6/5, index 2 the CD-ROM at ID 3
+// SCSI targets: index 0/1 the disks at IDs 0/1, index 2 the CD-ROM at ID 3
 // (se30_scsi's device order, not the hps_io slot order; see below)
 localparam SCSI_DEVS   = 3;
 localparam SCSI_CD_DEV = 2;
@@ -269,7 +269,7 @@ wire  [VDNUM-1:0] img_mounted;
 wire           [63:0] img_size;
 wire                  img_readonly;
 
-// SCSI device index -> hps_io slot: 0 -> 0 (ID 6), 1 -> 1 (ID 5), 2 -> 4
+// SCSI device index -> hps_io slot: 0 -> 0 (ID 0), 1 -> 1 (ID 1), 2 -> 4
 // (CD-ROM, ID 3); slots 2/3 are the floppies
 wire [31:0] scsi_sd_lba[SCSI_DEVS];
 wire [15:0] scsi_sd_buff_din[SCSI_DEVS];
