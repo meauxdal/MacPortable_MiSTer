@@ -93,4 +93,4 @@ A sim-versus-MAME I/O log comparison (6.0.8 floppy boot, first ~4.8 s, run on MA
 
 - Unmapped-access behaviour is settled (always /DTACK, undriven data; see above). What RAM sizing reads back from an empty RAM block is still open.
 - Which RAM sizes the GLU decodes and where the card and PDS RAM sit within `$100000-$8FFFFF`. Read the M5126 RAM card sheet and sh 7 (CS0-15 decode) before building the RAM controller.
-- SCSI pseudo-DMA address bits and DRQ/DTACK handshake (GLU DRQ and DACK pins, sh 5 and sh 9).
+- SCSI pseudo-DMA address bits and DRQ/DTACK handshake (GLU DRQ and DACK pins, sh 5 and sh 9). The core takes A9 as DACK (Snow) and makes a DACK access wait for DRQ before DTACK, as on the SE (`rtl/dataController_top.sv`); the schematic isn't checked yet. MAME also feeds the 53C80's DRQ to VIA CA1, but its own header lists CA1 as the 60 Hz clock and Snow wires nothing else there, so the core leaves CA1 on VBL.

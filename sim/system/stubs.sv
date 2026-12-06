@@ -40,6 +40,7 @@ module hps_io #(
 	input      [31:0] sd_lba[VDNUM],
 	input [VDNUM-1:0] sd_rd,
 	input [VDNUM-1:0] sd_wr,
+	input       [5:0] sd_blk_cnt[VDNUM],
 	output [VDNUM-1:0] sd_ack,
 
 	output     [12:0] sd_buff_addr,

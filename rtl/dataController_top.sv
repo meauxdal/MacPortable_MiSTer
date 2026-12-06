@@ -25,7 +25,7 @@ module dataController_top(
 
 	// 68000 CPU memory interface:
 	input [15:0] cpuDataIn,
-	// SCSI pseudo-DMA hold-off -> MacPortable.sv withholds DTACK. See ncr5380.sv.
+	// SCSI access not done (the DRQ handshake) -> MacPortable.sv withholds DTACK
 	output        scsi_bus_hold,
 	output        scc_bus_hold,
 
@@ -110,12 +110,13 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	input             [4:0] sd_buff_addr_hi,  // hps_io addr[12:8], CD-DA frames
 	input            [15:0] sd_buff_dout,
 	output           [15:0] sd_buff_din[SCSI_DEVS],
+	output            [5:0] io_blk_cnt[SCSI_DEVS], // hps_io sd_blk_cnt: a write request's blocks - 1
 	input                   sd_buff_wr
 );
 	
-	parameter SCSI_DEVS = 2;
-	// Index of the CD-ROM target inside the SCSI arrays, or SCSI_DEVS for none.
-	parameter SCSI_CD_DEV = SCSI_DEVS;
+	// se30_scsi's fixed layout: disks at indices 0 and 1, the CD-ROM at 2
+	parameter SCSI_DEVS = 3;
+	parameter SCSI_CD_DEV = 2;
 	
 	// CPU reset generation
 	// For initial CPU reset, RESET and HALT must be asserted for at least 100ms = 800,000 clocks of clk8
@@ -196,36 +197,90 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	// Memory-side
 	assign memoryDataOut = cpuDataIn;
 
-	// SCSI
-	ncr5380 #(.DEVS(SCSI_DEVS), .CD_DEV(SCSI_CD_DEV)) scsi(
+	// SCSI: db0's SE/30 set (rtl/se30_scsi.v: the 53C80 in se30_ncr53c80.v,
+	// the scsi.v targets). The disks at IDs 6 and 5, the CD-ROM at ID 3.
+	//
+	// The CPU side is the GLU's. $F90000-$F9FFFF selects the chip, A6-A4 the
+	// register, A9 the DACK window ($F90200, the ROM's SCSIDMA and SCSIHsk
+	// alike; Snow portable/bus.rs, MAME macprtb.cpp). The chip wants cs and
+	// dack as levels and one rd or wr pulse per access, taken once the data
+	// strobes are down (a write's data is valid then).
+	//
+	// THE HANDSHAKE. The GLU has the 53C80's DRQ and DACK pins (sh 5, sh 9):
+	// a DACK access waits, without DTACK, until DRQ is up, as on the SE. Only
+	// then does DACK go out (DACK clears DRQ, so raising it while waiting
+	// would kill the DRQ we wait for), the strobe follows a clock later and
+	// DTACK a clock after that. The 68000 has no bus error here, so the wait
+	// also ends when the chip's IRQ rises during it (a phase mismatch or a
+	// lost BSY in DMA mode; an IRQ already pending doesn't count) and after
+	// about a second (2^25 clocks); then the access completes
+	// with whatever the Input Data Register holds, never a hang. An HPS
+	// fetch that outlasts the second is the target's own watchdog's case.
+	wire scsi_drq;
+	wire scsi_a9 = cpuAddrRegHi[0];
+	wire scsi_ds = selectSCSI && (!_cpuUDS || !_cpuLDS);
+	reg  scsi_go, scsi_go_q, scsi_irq_q;
+	reg [24:0] scsi_hs_wait;
+	always @(posedge clk32) begin
+		scsi_irq_q <= scsiIrq;
+		if (!scsi_ds) begin
+			scsi_go <= 1'b0;
+			scsi_go_q <= 1'b0;
+			scsi_hs_wait <= 25'd0;
+		end else begin
+			if (!scsi_go && (!scsi_a9 || scsi_drq || (scsiIrq && !scsi_irq_q) ||
+			                 &scsi_hs_wait))
+				scsi_go <= 1'b1;
+			if (!scsi_go) scsi_hs_wait <= scsi_hs_wait + 25'd1;
+			scsi_go_q <= scsi_go;
+		end
+	end
+	wire scsi_stb = scsi_go && !scsi_go_q;
+	// withheld from AS on, so a write's DTACK can't be sampled before DS
+	assign scsi_bus_hold = selectSCSI && !scsi_go_q;
+
+	// the image ports: the arrays MacPortable.sv uses, flat for se30_scsi
+	wire [95:0] scsi_io_lba;
+	wire [17:0] scsi_io_blk_cnt;
+	wire [47:0] scsi_sd_buff_din;
+	genvar si;
+	generate for (si = 0; si < 3; si = si + 1) begin : g_scsi_img
+		assign io_lba[si]      = scsi_io_lba[32*si +: 32];
+		assign io_blk_cnt[si]  = scsi_io_blk_cnt[6*si +: 6];
+		assign sd_buff_din[si] = scsi_sd_buff_din[16*si +: 16];
+	end endgenerate
+
+	se30_scsi #(.DISK0_ID(3'd6), .DISK1_ID(3'd5), .CDROM_EN(1), .CD_AUDIO(1),
+	            .CD_CLK_HZ(32'd31_334_400)) scsi (
 		.clk(clk32),
-		.reset(!_cpuReset),
-		.bus_cs(selectSCSI),
-		.bus_rs(cpuAddrRegMid),
-		.ior(!_cpuUDS),
-		.iow(!_cpuLDS),
-		.dack(cpuAddrRegHi[0]),   // A9
-		.irq(scsiIrq),
-		.bus_hold(scsi_bus_hold),
-		.cd_snd_l(cd_snd_l),
-		.cd_snd_r(cd_snd_r),
+		.reset_n(_cpuReset),
+		.sys_reset_n(_cpuReset),
+		.cs(selectSCSI && !scsi_a9),
+		.dack(selectSCSI && scsi_a9 && scsi_go),
+		.rd(scsi_stb && _cpuRW),
+		.wr(scsi_stb && !_cpuRW),
+		.rs(cpuAddrRegMid),
 		.wdata(cpuDataIn[15:8]),
 		.rdata(scsiDataOut),
+		.drq(scsi_drq),
+		.irq(scsiIrq),
 
-		// connections to io controller
-		.img_mounted( img_mounted ),
-		.img_size( img_size ),
-		.cd_enable( cd_enable ),
-		.io_lba ( io_lba ),
-		.io_rd ( io_rd ),
-		.io_wr ( io_wr ),
-		.io_ack ( io_ack ),
-
-		.sd_buff_addr(sd_buff_addr),
-		.sd_buff_addr_hi(sd_buff_addr_hi),
+		.img_mounted(img_mounted),
+		.img_blocks(img_size),
+		.io_lba(scsi_io_lba),
+		.io_rd(io_rd),
+		.io_wr(io_wr),
+		.io_blk_cnt(scsi_io_blk_cnt),
+		.io_ack(io_ack),
+		.sd_buff_addr({sd_buff_addr_hi, sd_buff_addr}),
 		.sd_buff_dout(sd_buff_dout),
-		.sd_buff_din(sd_buff_din),
-		.sd_buff_wr(sd_buff_wr)
+		.sd_buff_din(scsi_sd_buff_din),
+		.sd_buff_wr(sd_buff_wr),
+
+		.cd_enable(cd_enable),
+		.cd_snd_l(cd_snd_l),
+		.cd_snd_r(cd_snd_r),
+		.dbg()
 	);
 
 	// ROM overlay: on at reset (including while the PMU holds the 68000 in

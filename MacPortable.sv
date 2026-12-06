@@ -244,7 +244,7 @@ wire pmu_disp_blank;           // the PMU's DISP BLANK/, for the 640x400 video
 ///////////////////////////////////////////////////
 
 // SCSI targets: index 0/1 the disks at IDs 6/5, index 2 the CD-ROM at ID 3
-// (the ncr5380's device order, not the hps_io slot order; see below)
+// (se30_scsi's device order, not the hps_io slot order; see below)
 localparam SCSI_DEVS   = 3;
 localparam SCSI_CD_DEV = 2;
 // VDNUM: slots 0/1 SCSI disks, 2/3 floppies, 4 CD-ROM, 5 unused,
@@ -274,6 +274,17 @@ wire                  img_readonly;
 wire [31:0] scsi_sd_lba[SCSI_DEVS];
 wire [15:0] scsi_sd_buff_din[SCSI_DEVS];
 wire [SCSI_DEVS-1:0] scsi_sd_rd, scsi_sd_wr;
+// a SCSI write request's blocks - 1 (scsi.v's write ring sends up to 32 at
+// once); 0 for every other slot
+wire  [5:0] scsi_sd_blk_cnt[SCSI_DEVS];
+wire  [5:0] sd_blk_cnt[VDNUM];
+assign sd_blk_cnt[0] = scsi_sd_blk_cnt[0];
+assign sd_blk_cnt[1] = scsi_sd_blk_cnt[1];
+assign sd_blk_cnt[2] = 6'd0;
+assign sd_blk_cnt[3] = 6'd0;
+assign sd_blk_cnt[4] = scsi_sd_blk_cnt[SCSI_CD_DEV];
+assign sd_blk_cnt[5] = 6'd0;
+assign sd_blk_cnt[6] = 6'd0;
 assign sd_lba[0] = scsi_sd_lba[0];
 assign sd_lba[1] = scsi_sd_lba[1];
 assign sd_lba[4] = scsi_sd_lba[SCSI_CD_DEV];
@@ -334,6 +345,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(VDNUM), .WIDE(1)) hps_io
 	.sd_rd(sd_rd),
 	.sd_wr(sd_wr),
 	.sd_ack(sd_ack),
+	.sd_blk_cnt(sd_blk_cnt),
 
 	.sd_buff_addr(sd_buff_addr),
 	.sd_buff_dout(sd_buff_dout),
@@ -852,7 +864,7 @@ wire selectVRAM, selectASC, selectPDSID, selectNone;
 // sizes, so 1MB/4MB until it gets the Portable's 1-9MB choices.
 // 1-9 MB; a stale index past 9MB counts as 9MB
 wire [3:0] ramMB = (status_mem > 4'd8) ? 4'd9 : status_mem + 4'd1;
-wire        scsi_bus_hold; // SCSI pseudo-DMA back-pressure, see ncr5380.sv
+wire        scsi_bus_hold; // SCSI access not done: the GLU's DRQ handshake
 wire        scc_bus_hold;
 wire [15:0] dataControllerDataOut;
 
@@ -1084,6 +1096,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.io_lba(scsi_sd_lba),
 	.io_rd(scsi_sd_rd),
 	.io_wr(scsi_sd_wr),
+	.io_blk_cnt(scsi_sd_blk_cnt),
 	.io_ack({sd_ack[4], sd_ack[1:0]}),
 
 	.sd_buff_addr(sd_buff_addr[7:0]),
