@@ -100,7 +100,7 @@ localparam CONF_STR = {
 	// may still have them set, so a new option there must treat that as
 	// harmless.
 	"OJ,Model,Portable,PowerBook 100;",
-	"O[41:39],68030 PowerBook,Off,PowerBook 140;",
+	"O[41:39],68030 PowerBook,Off,PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170,PowerBook 160,PowerBook 165,PowerBook 180;",
 	"H4OU,Portable LCD,Original,Backlit;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
 	// The Portable has no power switch: after a PMU reset it waits for a key
@@ -206,7 +206,14 @@ pll pll
 reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
 // Separate from the saved Portable/PB100 choice on bit 19.
 reg [2:0] status_pb030_model = 0;
-wire pb030_enable = status_pb030_model == 3'd1;
+wire pb030_enable, pb030_model_enabled, pb030_model_niagara, pb030_model_fpu;
+wire [1:0] pb030_model_clock;
+wire [3:0] pb030_model_ram;
+pb030_models pb_models (
+	.model(status_pb030_model), .enabled(pb030_model_enabled), .niagara(pb030_model_niagara),
+	.fpu_present(pb030_model_fpu), .active_matrix(), .clock_id(pb030_model_clock), .ram_mb(pb030_model_ram)
+);
+assign pb030_enable = pb030_model_enabled;
 reg       status_backlit;
 reg       status_floppy_disconnected;
 reg [3:0] status_mem;    // Memory index: ramMB - 1
@@ -433,7 +440,7 @@ tv525_pipeline #(.FILTER_ENABLE(1), .SOURCE_WIDTH(640), .SOURCE_HEIGHT(400)) crt
 	.clk_source(clk_sys), .source_reset(!n_reset), .source_ce(1'b1),
 	.source_de(vid_de), .source_line(tv_source_line), .source_frame(tv_source_frame),
 	.source_width(10'd640), .source_height(9'd400),
-	.source_rgb({24{pixelOut}}), .filter_mode(tv_filter_sync),
+	.source_rgb({3{lcd_luma}}), .filter_mode(tv_filter_sync),
 	.clk_mem(clk_mem), .inhibit(tv_mem_reset),
 	.clk_tv(clk_tv525), .reset_tv(tv_reset_pipe[1]),
 	.rgb(tv_rgb), .hs(tv_hs), .vs(tv_vs), .de(tv_de), .field_id(tv_field), .csync_n(),
@@ -454,9 +461,9 @@ assign VGA_F1 = tv_field;
 assign CLK_VIDEO = clk_sys;
 assign CE_PIXEL  = 1'b1;
 
-assign VGA_R  = {8{pixelOut}};
-assign VGA_G  = {8{pixelOut}};
-assign VGA_B  = {8{pixelOut}};
+assign VGA_R  = lcd_luma;
+assign VGA_G  = lcd_luma;
+assign VGA_B  = lcd_luma;
 assign VGA_DE = vid_de;
 assign VGA_VS = vsync;
 assign VGA_HS = hsync;
@@ -873,10 +880,13 @@ wire memory_timing_hold;
 // peripherals
 wire pixelOut, _vblank, vid_de, hsync, vsync;
 wire legacy_pixel, legacy_vblank_n, legacy_de, legacy_hs, legacy_vs;
-wire pb030_pixel, pb030_vblank_n, pb030_de, pb030_hs, pb030_vs;
-assign {pixelOut, _vblank, vid_de, hsync, vsync} = pb030_enable ?
-       {pb030_pixel, pb030_vblank_n, pb030_de, pb030_hs, pb030_vs} :
-       {legacy_pixel, legacy_vblank_n, legacy_de, legacy_hs, legacy_vs};
+wire pb030_vblank_n, pb030_de, pb030_hs, pb030_vs;
+wire [7:0] pb030_luma;
+wire [7:0] lcd_luma = pb030_enable ? pb030_luma : {8{legacy_pixel}};
+assign pixelOut = lcd_luma[7];
+assign {_vblank, vid_de, hsync, vsync} = pb030_enable ?
+       {pb030_vblank_n, pb030_de, pb030_hs, pb030_vs} :
+       {legacy_vblank_n, legacy_de, legacy_hs, legacy_vs};
 wire [15:0] vramDataOut;
 wire memoryOverlayOn, selectSCSI, selectSCC, selectSWIM, selectVIA, selectRAM, selectROM, selectOverlayOff;
 wire selectVRAM, selectASC, selectPDSID, selectNone;
@@ -1343,11 +1353,17 @@ se30_pram #(.BACKSTOP(7_833_600)) pb030_pram (
 	.pram_wr(pb030_pram_dirty), .ready(pb030_pram_ready), .restart(pb030_pram_restart), .dbg()
 );
 
-pb030_jaws powerbook (
-	.clk(clk_sys), .phi1(clk16_en_p), .phi2(clk16_en_n),
-	.reset_n(pb030_enable && n_reset && jaws_firmware_ready && !pb030_loading &&
+wire pb030_cpu_clk, pb030_cpu_clock_locked;
+pll_pb030 pb030_pll (.refclk(CLK_50M), .outclk(pb030_cpu_clk), .locked(pb030_cpu_clock_locked));
+
+wire pb030_pair_ready = pb030_model_niagara ? niagara_firmware_ready : jaws_firmware_ready;
+pb030_board powerbook (
+	.clk(clk_sys), .cpu_clk(pb030_cpu_clk), .phi1(clk16_en_p),
+	.clock_id(pb030_model_clock), .ram_mb(pb030_model_ram), .fpu_present(pb030_model_fpu),
+	.niagara(pb030_model_niagara),
+	.reset_n(pb030_enable && pb030_cpu_clock_locked && n_reset && pb030_pair_ready && !pb030_loading &&
 	         pb030_pram_ready && !pb030_pram_restart),
-	.auto_power(status[21]), .pmu_wr(pb030_pmu_write && !pb030_niagara),
+	.auto_power(status[21]), .pmu_wr(pb030_pmu_write), .pmu_write_bank(pb030_niagara),
 	.pmu_addr(pb030_pmu_byte_addr), .pmu_word(ioctl_data), .timestamp(TIMESTAMP),
 	.ps2_key(ps2_key_mac), .ps2_mouse(ps2_mouse), .mouse_div(mouse_div_quarters),
 	.capslock(pb030_capslock), .cpu_reset_n(pb030_cpu_reset_n), .storage_reset_n(pb030_storage_reset),
@@ -1360,7 +1376,7 @@ pb030_jaws powerbook (
 	.slot_wdata(pb030_slot_wdata), .slot_bytes(pb030_slot_bytes), .slot_done(pb030_slot_done), .slot_rdata(sdram_out),
 	.pram_we(pb030_pram_we), .pram_write_addr(pb030_pram_wa), .pram_write_data(pb030_pram_wd),
 	.pram_read_addr(pb030_pram_ra), .pram_read_data(pb030_pram_rd), .pram_dirty(pb030_pram_dirty),
-	.hsync(pb030_hs), .vsync(pb030_vs), .vblank_n(pb030_vblank_n), .de(pb030_de), .pixel(pb030_pixel),
+	.hsync(pb030_hs), .vsync(pb030_vs), .vblank_n(pb030_vblank_n), .de(pb030_de), .luma(pb030_luma),
 	.audio_l(pb030_audio_l), .audio_r(pb030_audio_r)
 );
 

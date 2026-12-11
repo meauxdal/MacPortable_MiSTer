@@ -26,7 +26,7 @@
 //   $FF timer control: 80 timer X req, 40 enable, 20 halt, 0C mode
 //
 
-module m50753
+module m50753 #(parameter DUAL_ROM = 0)
 (
 	input  wire        clk,          // 31.3344 MHz
 	input  wire        reset,        // synchronous, active high
@@ -35,6 +35,8 @@ module m50753
 	input  wire        rom_wr,
 	input  wire [12:0] rom_addr,
 	input  wire [7:0]  rom_data,
+	input  wire        rom_bank,
+	input  wire        rom_write_bank,
 
 	// second RAM port for the outside world (clock seed, PRAM image):
 	// ext_q is ram[ext_addr] one clock after the address is presented.
@@ -137,10 +139,22 @@ module m50753
 	wire        sel_sfr   = addr[15:8] == 8'h00 && addr[7:5] == 3'b111;
 
 	always @(posedge clk) begin
-		if (rom_wr)
+		if (rom_wr && (!DUAL_ROM || !rom_write_bank))
 			rom[rom_addr] <= rom_data;
 		rom_q <= rom[rom_index];
 	end
+	wire [7:0] selected_rom_q;
+	generate if (DUAL_ROM) begin : second_rom
+		reg [7:0] rom_hi [0:6143];
+		reg [7:0] rom_hi_q;
+		always @(posedge clk) begin
+			if (rom_wr && rom_write_bank) rom_hi[rom_addr] <= rom_data;
+			rom_hi_q <= rom_hi[rom_index];
+		end
+		assign selected_rom_q = rom_bank ? rom_hi_q : rom_q;
+	end else begin : single_rom
+		assign selected_rom_q = rom_q;
+	end endgenerate
 
 	// True dual-port: port A is the CPU's (one address for its reads and
 	// writes), port B the outside world's. Both may write in the same
@@ -337,7 +351,7 @@ module m50753
 
 	always @(*) begin
 		case (rsel)
-			2'd0: din = rom_q;
+			2'd0: din = selected_rom_q;
 			2'd1: din = ram_q;
 			2'd2: din = sfr_q;
 			default: din = 8'hFF;

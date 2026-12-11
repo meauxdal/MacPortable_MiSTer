@@ -5,6 +5,8 @@ module pb030_pmu (
     input  wire        rom_wr,
     input  wire [12:0] rom_addr,
     input  wire [15:0] rom_data,
+    input  wire        rom_bank,
+    input  wire        rom_write_bank,
     input  wire        tick60,
     input  wire        rtc_1hz,
     input  wire        power_on,
@@ -28,11 +30,13 @@ module pb030_pmu (
     reg        high_pending = 0;
     reg [12:0] high_addr;
     reg [7:0]  high_data;
+    reg        high_bank;
     always @(posedge clk) begin
         high_pending <= rom_wr;
         if (rom_wr) begin
             high_addr <= {rom_addr[12:1], 1'b1};
             high_data <= rom_data[15:8];
+            high_bank <= rom_write_bank;
         end
     end
 
@@ -72,11 +76,12 @@ module pb030_pmu (
         else if (stop_pin && !stop_d) clk_stop <= 1;
     end
 
-    m50753 mcu (
+    m50753 #(.DUAL_ROM(1)) mcu (
         .clk(clk), .reset(reset),
         .rom_wr(rom_wr || high_pending),
         .rom_addr(rom_wr ? {rom_addr[12:1], 1'b0} : high_addr),
         .rom_data(rom_wr ? rom_data[7:0] : high_data),
+        .rom_bank(rom_bank), .rom_write_bank(rom_wr ? rom_write_bank : high_bank),
         .ext_we(1'b0), .ext_addr(8'd0), .ext_din(8'd0), .ext_q(),
         .cpu_ram_wr(), .cpu_ram_addr(),
         .p0_in(8'hff), .p0_out(p0_out), .p0_dir(p0_dir),

@@ -15,5 +15,7 @@
 `define PB030_DISPLAY  4'd11
 `define PB030_IACK     4'd12
 `define PB030_FPU      4'd13
+`define PB030_GSC_REG  4'd14
+`define PB030_EXT_REG  4'd15
 
 `endif

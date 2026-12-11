@@ -8,6 +8,7 @@ module pb030_memory (
     input  wire        start,
     input  wire        rom,
     input  wire        niagara,
+    input  wire        ext_vram,
     input  wire        read_cycle,
     input  wire [23:0] addr,
     input  wire [3:0]  byte_enable,
@@ -37,6 +38,7 @@ module pb030_memory (
         end else if (start && !slot_req) begin
             word_base <= rom ? (niagara ? `SDRAM_NIAGARA_ROM : `SDRAM_JAWS_ROM)
                               + {6'd0, addr[19:2], 1'b0}
+                             : ext_vram ? `SDRAM_VSC_VRAM + {7'd0, addr[18:2], 1'b0}
                              : `SDRAM_RAM_BASE + {2'd0, addr[23:2], 1'b0};
             write_latch <= wdata;
             lanes <= byte_enable;

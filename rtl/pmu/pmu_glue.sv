@@ -218,6 +218,7 @@ module pmu_glue
 		.rom_wr     ( pmu_rom_wr ),
 		.rom_addr   ( pmu_rom_addr ),
 		.rom_data   ( pmu_rom_data ),
+		.rom_bank(1'b0), .rom_write_bank(1'b0),
 		.ext_we     ( ext_we ),
 		.ext_addr   ( ext_addr ),
 		.ext_din    ( ext_din ),

@@ -10,6 +10,7 @@ module tb_pb140_pmu;
     reg [15:0] rom_data;
     reg [7:0] firmware [0:6143];
     string firmware_path;
+    reg use_v3;
 
     integer tick_div = 0;
     wire tick60 = tick_div == 520959;
@@ -23,6 +24,7 @@ module tb_pb140_pmu;
 
     pb030_pmu pmu (
         .clk(clk), .reset(reset), .rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data),
+        .rom_bank(use_v3), .rom_write_bank(use_v3),
         .tick60(tick60), .rtc_1hz(1'b1), .power_on(1'b1), .charger_on(1'b1),
         .anykey(1'b0), .adb_dev_n(1'b1), .adb_host_n(), .pmreq_n(pmreq_n),
         .via_data(via_data), .pmu_data(pmu_data), .pmack_n(pmack_n), .via_cb1(),
@@ -44,7 +46,8 @@ module tb_pb140_pmu;
     endtask
 
     initial begin
-        if (!$value$plusargs("rom=%s", firmware_path)) $fatal(1, "Supply +rom=PMUv2.hex");
+        use_v3 = $test$plusargs("v3");
+        if (!$value$plusargs("rom=%s", firmware_path)) $fatal(1, "Supply +rom=firmware.hex");
         $readmemh(firmware_path, firmware);
         for (integer addr = 0; addr < 6144; addr += 2) begin
             @(negedge clk);
@@ -67,7 +70,7 @@ module tb_pb140_pmu;
         wait (via_rdata[1]);
         store(0, 8'h00);
         wait (!via_rdata[1]);
-        $display("PASS PMU v2 halt/reset release and request/acknowledge exchange");
+        $display("PASS PMU v%0d halt/reset release and request/acknowledge exchange", use_v3 ? 3 : 2);
         $finish;
     end
 

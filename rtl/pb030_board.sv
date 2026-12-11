@@ -1,12 +1,17 @@
 `include "rtl/pb030_bus.vh"
 
-module pb030_jaws (
+module pb030_board (
     input  wire        clk,
+    input  wire        cpu_clk,
     input  wire        phi1,
-    input  wire        phi2,
+    input  wire [1:0]  clock_id,
+    input  wire [3:0]  ram_mb,
+    input  wire        fpu_present,
+    input  wire        niagara,
     input  wire        reset_n,
     input  wire        auto_power,
     input  wire        pmu_wr,
+    input  wire        pmu_write_bank,
     input  wire [12:0] pmu_addr,
     input  wire [15:0] pmu_word,
     input  wire [32:0] timestamp,
@@ -43,7 +48,7 @@ module pb030_jaws (
     output wire        vsync,
     output wire        vblank_n,
     output wire        de,
-    output wire        pixel,
+    output wire [7:0]  luma,
     output wire signed [15:0] audio_l,
     output wire signed [15:0] audio_r
 );
@@ -74,6 +79,7 @@ module pb030_jaws (
 
     pb030_pmu pmu (
         .clk(clk), .reset(!reset_n), .rom_wr(pmu_wr), .rom_addr(pmu_addr), .rom_data(pmu_word),
+        .rom_bank(niagara), .rom_write_bank(pmu_write_bank),
         .tick60(!vblank_n), .rtc_1hz(rtc_1hz), .power_on(power_requested), .charger_on(1'b1),
         .anykey(anykey), .adb_dev_n(adb_dev_n), .adb_host_n(adb_host_n),
         .pmreq_n(pmreq_n), .via_data(via_data), .pmu_data(pmu_data), .pmack_n(pmack_n),
@@ -86,7 +92,8 @@ module pb030_jaws (
         .capslock(capslock), .anykey(anykey)
     );
     pb030_cpu cpu (
-        .clk(clk), .phi1(phi1), .phi2(phi2), .reset_n(cpu_reset_n), .halt_n(pmu_halt_n),
+        .clk(clk), .fast_clk(cpu_clk), .clock_id(clock_id), .fpu_present(fpu_present),
+        .reset_n(cpu_reset_n), .halt_n(pmu_halt_n),
         .addr(addr), .as_n(as_n), .ds_n(ds_n), .read_cycle(read_cycle), .fc(fc), .size(size),
         .wdata(wdata), .rdata(rdata), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n),
         .cache_disable(1'b0), .peripheral_reset_n(peripheral_reset_n)
@@ -96,14 +103,17 @@ module pb030_jaws (
     wire [3:0] target, byte_enable;
     wire device_start;
     wire [7:0] register_wdata;
-    wire memory = target == `PB030_ROM || target == `PB030_RAM;
-    wire display = target == `PB030_DISPLAY;
+    wire ext_vram;
+    wire memory = target == `PB030_ROM || target == `PB030_RAM || ext_vram;
+    wire display = target == `PB030_DISPLAY && !ext_vram;
+    wire gsc_reg = target == `PB030_GSC_REG;
+    wire vsc_reg = target == `PB030_EXT_REG;
     wire via_selected = target == `PB030_VIA && !as_n && !ds_n;
     wire misc_selected = target == `PB030_MISC;
     wire easc_selected = target == `PB030_EASC;
-    wire [31:0] memory_data, display_data, easc_data;
-    wire [7:0] via_read, misc_read;
-    wire memory_done, display_done;
+    wire [31:0] memory_data, ddc_data, gsc_data, easc_data;
+    wire [7:0] via_read, misc_read, vsc_read;
+    wire memory_done, ddc_done, gsc_done;
     assign storage_active = storage_reset_n && !as_n && !ds_n &&
                             (target == `PB030_SCC || target == `PB030_SCSI ||
                              target == `PB030_SCSI_DMA || target == `PB030_SWIM);
@@ -132,25 +142,31 @@ module pb030_jaws (
             2'd3: easc_read = easc_data[7:0];
         endcase
     end
-    wire [31:0] device_rdata = memory ? memory_data : display ? display_data :
+    wire [15:0] ext_word = addr[1] ? memory_data[15:0] : memory_data[31:16];
+    wire [31:0] device_rdata = ext_vram ? {2{ext_word}} : memory ? memory_data :
+                             gsc_reg ? gsc_data : vsc_reg ? {4{vsc_read}} :
+                             display ? (niagara ? gsc_data : ddc_data) :
                              via_selected ? {4{via_read}} : misc_selected ? {4{misc_read}} :
                              easc_selected ? {4{easc_read}} : {4{storage_rdata}};
-    wire device_done = memory ? memory_done : display ? display_done : via_selected ? via_strobe :
-                       (misc_selected || easc_selected) ? device_start : storage_active && storage_ready;
+    wire device_done = memory ? memory_done : display ? (niagara ? gsc_done : ddc_done) :
+                       via_selected ? via_strobe : (misc_selected || easc_selected || gsc_reg || vsc_reg) ? device_start :
+                       storage_active && storage_ready;
 
     pb030_bus bus (
         .clk(clk), .reset_n(cpu_reset_n), .cpu_phi(phi1), .cpu_addr(addr), .cpu_as_n(as_n),
         .cpu_ds_n(ds_n), .cpu_read(read_cycle), .cpu_fc(fc), .cpu_size(size), .cpu_wdata(wdata),
         .cpu_rdata(rdata), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n), .via_irq(!via_irq_n),
-        .misc_irq(misc_irq), .scc_irq(scc_irq), .fpu_present(1'b0), .ram_mb(4'd2),
-        .clock_id(2'd0), .overlay(), .econo_mode(), .ram_refresh_only(), .power_cycle(power_cycle),
-        .clock_control(), .combo_mode(), .target(target), .device_addr(device_addr),
+        .misc_irq(misc_irq), .scc_irq(scc_irq), .fpu_present(1'b0), .ram_mb(ram_mb),
+        .niagara(niagara), .sound_irq(sound_irq),
+        .clock_id(clock_id), .overlay(), .econo_mode(), .ram_refresh_only(), .power_cycle(power_cycle),
+        .clock_control(), .combo_mode(), .target(target), .ext_vram(ext_vram), .device_addr(device_addr),
         .device_start(device_start), .byte_enable(byte_enable), .register_wdata(register_wdata),
         .device_rdata(device_rdata), .device_done(device_done), .device_error(1'b0)
     );
     pb030_memory memory_port (
         .clk(clk), .reset_n(cpu_reset_n), .start(device_start && memory), .rom(target == `PB030_ROM),
-        .niagara(1'b0), .read_cycle(read_cycle), .addr(device_addr), .byte_enable(byte_enable),
+        .niagara(niagara), .ext_vram(ext_vram), .read_cycle(read_cycle), .addr(device_addr),
+        .byte_enable(ext_vram ? (addr[1] ? (byte_enable & 4'b0011) : (byte_enable & 4'b1100)) : byte_enable),
         .wdata(wdata), .rdata(memory_data), .done(memory_done), .slot_req(slot_req), .slot_read(slot_read),
         .slot_addr(slot_addr), .slot_wdata(slot_wdata), .slot_bytes(slot_bytes),
         .slot_done(slot_done), .slot_rdata(slot_rdata)
@@ -169,10 +185,26 @@ module pb030_jaws (
         .pmack_n(pmack_n), .pmreq_n(pmreq_n), .via_data(via_data), .port_b(misc_pb),
         .scsi_irq(scsi_irq), .sound_irq(sound_irq), .irq(misc_irq)
     );
+    wire ddc_hs, ddc_vs, ddc_vblank_n, ddc_de, ddc_pixel;
+    wire gsc_hs, gsc_vs, gsc_vblank_n, gsc_de;
+    wire [7:0] gsc_luma;
+    assign {hsync, vsync, vblank_n, de, luma} = niagara ?
+           {gsc_hs, gsc_vs, gsc_vblank_n, gsc_de, gsc_luma} :
+           {ddc_hs, ddc_vs, ddc_vblank_n, ddc_de, {8{ddc_pixel}}};
     pb030_ddc ddc (
-        .clk(clk), .reset_n(cpu_reset_n), .start(device_start && display), .read_cycle(read_cycle),
-        .addr(addr[14:0]), .byte_enable(byte_enable), .wdata(wdata), .rdata(display_data), .done(display_done),
-        .blank(disp_blank), .hsync(hsync), .vsync(vsync), .vblank_n(vblank_n), .de(de), .pixel(pixel)
+        .clk(clk), .reset_n(cpu_reset_n), .start(device_start && display && !niagara), .read_cycle(read_cycle),
+        .addr(addr[14:0]), .byte_enable(byte_enable), .wdata(wdata), .rdata(ddc_data), .done(ddc_done),
+        .blank(disp_blank), .hsync(ddc_hs), .vsync(ddc_vs), .vblank_n(ddc_vblank_n), .de(ddc_de), .pixel(ddc_pixel)
+    );
+    pb030_gsc gsc (
+        .clk(clk), .reset_n(cpu_reset_n), .lcd_blank(disp_blank), .vram_start(device_start && display && niagara),
+        .reg_start(device_start && gsc_reg), .read_cycle(read_cycle), .addr(addr[16:0]),
+        .byte_enable(byte_enable), .wdata(wdata), .reg_wdata(register_wdata), .rdata(gsc_data), .vram_done(gsc_done),
+        .hsync(gsc_hs), .vsync(gsc_vs), .vblank_n(gsc_vblank_n), .de(gsc_de), .luma(gsc_luma)
+    );
+    pb030_vsc_regs vsc_regs (
+        .clk(clk), .reset_n(cpu_reset_n), .write_reg(device_start && vsc_reg && !read_cycle),
+        .addr(addr[7:0]), .data_in(register_wdata), .data_out(vsc_read)
     );
     wire signed [15:0] easc_l, easc_r;
     easc #(.SYS_CLK_HZ(31_334_400)) sound (

@@ -1,9 +1,10 @@
-// PowerBook 68030 bus wrapper. The board supplies the alternating CPU
-// phase enables and can stop them during HALT while leaving reset live.
+// TG68K and FPU run from the 66 MHz PLL. A single outstanding request
+// crosses to the board clock, with its payload held through completion.
 module pb030_cpu (
     input  wire        clk,
-    input  wire        phi1,
-    input  wire        phi2,
+    input  wire        fast_clk,
+    input  wire [1:0]  clock_id,
+    input  wire        fpu_present,
     input  wire        reset_n,
     input  wire        halt_n,
     output wire [31:0] addr,
@@ -25,17 +26,115 @@ module pb030_cpu (
     assign {addr, fc, size, wdata} = 0;
     assign {as_n, ds_n, read_cycle, peripheral_reset_n} = 4'b1111;
 `else
-    wire run_phases = halt_n || !reset_n;
+    wire [31:0] core_addr, core_wdata, fpu_rdata;
+    wire [2:0] core_fc;
+    wire [1:0] core_size, fpu_ack;
+    wire core_as_n, core_ds_n, core_read, core_reset_out;
+    (* async_reg = "true" *) reg [1:0] reset_sync = 0, halt_sync = 0;
+    (* async_reg = "true" *) reg [2:0] ipl_meta = 7, ipl_sync = 7;
+    (* async_reg = "true" *) reg [1:0] peripheral_sync = 0;
+    always @(posedge fast_clk or negedge reset_n) begin
+        if (!reset_n) reset_sync <= 0;
+        else reset_sync <= {reset_sync[0], 1'b1};
+    end
+    always @(posedge fast_clk) begin
+        halt_sync <= {halt_sync[0], halt_n};
+        ipl_meta <= ipl_n;
+        ipl_sync <= ipl_meta;
+    end
+    always @(posedge clk) peripheral_sync <= {peripheral_sync[0], core_reset_out};
+    assign peripheral_reset_n = peripheral_sync[1];
+
+    // A phase enable represents one half cycle. Steps are twice the
+    // CPU clock in units of 100 Hz, with 66 MHz as the accumulator period.
+    reg [19:0] phase_count = 0;
+    reg phase = 0;
+    wire [20:0] step = clock_id == 2'd0 ? 21'd313344 :
+                       clock_id == 2'd1 ? 21'd500000 : 21'd660000;
+    wire [20:0] sum = {1'b0, phase_count} + step;
+    wire phase_tick = sum >= 21'd660000;
+    wire [20:0] phase_next = phase_tick ? sum - 21'd660000 : sum;
+    wire run_phases = halt_sync[1] || !reset_sync[1];
+    wire phi1 = phase_tick && !phase && run_phases;
+    wire phi2 = phase_tick && phase && run_phases;
+    always @(posedge fast_clk) begin
+        phase_count <= phase_next[19:0];
+        if (phase_tick) phase <= !phase;
+    end
+
+    reg req = 0, reply = 0;
+    (* async_reg = "true" *) reg [1:0] req_sync = 0, reply_sync = 0;
+    reg [69:0] payload, board_payload;
+    reg [34:0] result;
+    reg sent = 0, board_busy = 0;
+    wire active = !core_as_n && !core_ds_n;
+    wire cpu_space = core_fc == 3'd7;
+    wire fpu_cs = active && cpu_space && core_addr[19:13] == 7'b0010001;
+    wire reply_valid = sent && reply_sync[1] == req;
+    assign {addr, wdata, read_cycle, fc, size} = board_payload;
+    assign as_n = !board_busy;
+    assign ds_n = !board_busy;
+    always @(posedge fast_clk) begin
+        if (!reset_sync[1]) begin
+            req <= 0;
+            reply_sync <= 0;
+            sent <= 0;
+        end else begin
+            reply_sync <= {reply_sync[0], reply};
+            if (!active) sent <= 0;
+            else if (!cpu_space && !sent && reply_sync[1] == req) begin
+                payload <= {core_addr, core_wdata, core_read, core_fc, core_size};
+                req <= !req;
+                sent <= 1;
+            end
+        end
+    end
+    always @(posedge clk) begin
+        if (!reset_n) begin
+            req_sync <= 0;
+            board_busy <= 0;
+            reply <= 0;
+        end else begin
+            req_sync <= {req_sync[0], req};
+            if (!board_busy && req_sync[1] != reply) begin
+                board_payload <= payload;
+                board_busy <= 1;
+            end else if (board_busy && (berr || dsack_n != 2'b11)) begin
+                result <= {rdata, dsack_n, berr};
+                board_busy <= 0;
+                reply <= req_sync[1];
+            end
+        end
+    end
+
     tg68k cpu (
-        .clk(clk), .clk_k(1'b0), .phi1(phi1 && run_phases), .phi2(phi2 && run_phases),
-        .reset_n(reset_n), .ecs(), .cpu_addr(addr), .cpu_as_n(as_n), .cpu_ds_n(ds_n),
-        .cpu_rw_n(read_cycle), .cpu_fc(fc), .cpu_siz(size), .cpu_dout(wdata),
-        .cpu_din(rdata), .dsack_n(dsack_n), .berr(berr), .cbreq(), .cback(1'b0),
-        .ipl_n(ipl_n), .cdis(cache_disable), .coff(2'b00), .pace_en(1'b1), .post_en(1'b0),
+        .clk(fast_clk), .clk_k(1'b0), .phi1(phi1), .phi2(phi2),
+        .reset_n(reset_sync[1]), .ecs(), .cpu_addr(core_addr), .cpu_as_n(core_as_n), .cpu_ds_n(core_ds_n),
+        .cpu_rw_n(core_read), .cpu_fc(core_fc), .cpu_siz(core_size), .cpu_dout(core_wdata),
+        .cpu_din(fpu_cs ? fpu_rdata : result[34:3]),
+        .dsack_n(fpu_cs && fpu_present ? fpu_ack : reply_valid ? result[2:1] : 2'b11),
+        .berr((fpu_cs && !fpu_present) || (reply_valid && result[0])), .cbreq(), .cback(1'b0),
+        .ipl_n(ipl_sync), .cdis(cache_disable), .coff(2'b00), .pace_en(1'b1), .post_en(1'b0),
         .xc_en(1'b0), .xc_flush(1'b0), .xc_big(1'b0), .dbg_xc(),
-        .reset_out_n(peripheral_reset_n), .halted(),
+        .reset_out_n(core_reset_out), .halted(),
         .dbg_d6(), .dbg_d7(), .dbg_trg(), .dbg_exc(), .dbg_pace(), .dbg_wrap(),
         .dbg_cache(), .dbg_mmuf(), .dbg_rpr(), .dbg_rpk(), .dbg_jtp(), .dbg_jte()
+    );
+
+`ifdef SIMULATION
+    localparam FPU_UCODE = "";
+`else
+    localparam FPU_UCODE = "rtl/fpu/ucode/";
+`endif
+    se30_fpu #(
+        .UROM_HEX({FPU_UCODE, "ucode.urom.hex"}), .NROM_HEX({FPU_UCODE, "ucode.nrom.hex"}),
+        .ENTRY_HEX({FPU_UCODE, "ucode.entry.hex"}), .KROM_HEX({FPU_UCODE, "ucode.krom.hex"}),
+        .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}), .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}),
+        .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"})
+    ) fpu (
+        .clk(fast_clk), .ce(phi1), .reset(!reset_sync[1] || !core_reset_out || !fpu_present),
+        .cs(fpu_cs && fpu_present), .rw(core_read), .a(core_addr[4:0]), .din(core_wdata),
+        .dout(fpu_rdata), .dsack_n(fpu_ack), .dbg_exop(), .dbg_clocks(), .dbg_err(), .dbg_state(), .dbg_busy()
     );
 `endif
 endmodule

@@ -21,6 +21,8 @@ module pb030_bus (
     input  wire        misc_irq,
     input  wire        scc_irq,
     input  wire        fpu_present,
+    input  wire        niagara,
+    input  wire        sound_irq,
     input  wire [3:0]  ram_mb,
     input  wire [1:0]  clock_id,
     output reg         overlay = 1,
@@ -30,6 +32,7 @@ module pb030_bus (
     output wire [7:0]  clock_control,
     output wire        combo_mode,
     output reg  [3:0]  target,
+    output wire        ext_vram,
     output wire [23:0] device_addr,
     output wire        device_start,
     output wire [3:0]  byte_enable,
@@ -43,15 +46,20 @@ module pb030_bus (
     wire low = cpu_addr[31:24] == 0;
     wire direct_rom = cpu_addr[31:28] == 4'h4 ||
                       (low && cpu_addr[23:20] == 4'h8);
-    wire io_space = cpu_addr[31:25] == 7'h28 ||
-                    (low && cpu_addr[23:20] == 4'hf);
-    wire lcd_space = cpu_addr[31:16] == 16'hfee0 ||
-                     (low && cpu_addr[23:16] == 8'he0);
+    // Niagara's built-in VSC declaration ROM is the system ROM's last
+    // 64 KiB, exposed in the top 64 KiB of NuBus slot E.
+    wire slot_rom = niagara && cpu_addr[31:16] == 16'hfeff;
+    assign ext_vram = niagara && !cpu_space && cpu_addr[31:19] == 13'h1fc2;
+    wire legacy_io = cpu_addr[31:25] == 7'h28;
+    wire niagara_io = cpu_addr[31:20] == 12'h50f || cpu_addr[31:20] == 12'h500;
+    wire io_space = (niagara ? niagara_io : legacy_io) || (low && cpu_addr[23:20] == 4'hf);
+    wire lcd_space = niagara ? cpu_addr[31:28] == 4'h6 :
+                     cpu_addr[31:16] == 16'hfee0 || (low && cpu_addr[23:16] == 8'he0);
     wire [23:0] ram_limit = {ram_mb, 20'd0};
     wire ram_space = low && cpu_addr[23:0] < ram_limit;
     wire shadow = overlay && low && cpu_addr[23:20] == 0;
 
-    assign device_addr = cpu_addr[23:0];
+    assign device_addr = slot_rom ? {8'h0f, cpu_addr[15:0]} : cpu_addr[23:0];
     assign ipl_n = ~(scc_irq ? 3'd4 : misc_irq ? 3'd2 : via_irq ? 3'd1 : 3'd0);
 
     // Dynamic bus sizing uses the high byte for 8-bit ports, high word
@@ -76,13 +84,16 @@ module pb030_bus (
         if (cpu_space) begin
             if (cpu_addr[19:16] == 4'hf) target = `PB030_IACK;
             else if (fpu_present && cpu_addr[19:13] == 7'b0010001) target = `PB030_FPU;
-        end else if (cpu_read && (direct_rom || shadow)) begin
+        end else if (cpu_read && (direct_rom || shadow || slot_rom)) begin
             target = `PB030_ROM;
         end else if (ram_space) begin
             target = `PB030_RAM;
-        end else if (lcd_space) begin
+        end else if (lcd_space || ext_vram) begin
             target = `PB030_DISPLAY;
             width_ack = 2'b01;
+        end else if (niagara && (cpu_addr[31:8] == 24'hfe0fe0 || cpu_addr[31:8] == 24'hfeefe0)) begin
+            target = `PB030_EXT_REG;
+            width_ack = 2'b10;
         end else if (io_space) begin
             width_ack = 2'b10;
             case (cpu_addr[19:13])
@@ -94,6 +105,7 @@ module pb030_bus (
                 7'h09: if (cpu_read && cpu_addr[12:2] == 11'h018) target = `PB030_SCSI_DMA;
                 7'h0a: target = `PB030_EASC;
                 7'h0b: target = `PB030_SWIM;
+                7'h10, 7'h0f: if (niagara) target = `PB030_GSC_REG;
                 default: if (cpu_addr[19:18] == 2'b10) target = `PB030_JAWS;
             endcase
         end
@@ -102,6 +114,8 @@ module pb030_bus (
     reg [7:0] ram_wait, rom_wait, econo, refresh_mode, combo;
     reg [7:0] clock_select;
     reg [7:0] bank_a, bank_b, bank_c;
+    reg [7:0] ponti_modem, ponti_sound, ponti_spi, ponti_backlight;
+    reg sound_latch, sound_irq_prev;
     assign econo_mode = econo[0];
     assign ram_refresh_only = refresh_mode[0];
     assign combo_mode = combo[0];
@@ -122,6 +136,19 @@ module pb030_bus (
             6'h34: jaws_rdata = {6'd0, clock_id};
             default: jaws_rdata = 0;
         endcase
+        if (niagara) begin
+            case (jaws_reg)
+                6'h16: case (cpu_addr[11:10])
+                    2'd0: jaws_rdata = ponti_modem;
+                    2'd1: jaws_rdata = {ponti_sound[7:4], sound_latch, ponti_sound[2:0]};
+                    2'd2: jaws_rdata = ponti_spi;
+                    2'd3: jaws_rdata = ponti_backlight;
+                endcase
+                6'h34: jaws_rdata = 8'hff;
+                6'h36: jaws_rdata = clock_id == 2'd2 ? 8'd3 : 8'd2;
+                default: ;
+            endcase
+        end
     end
 
     reg started, completed, responded;
@@ -132,6 +159,8 @@ module pb030_bus (
 
     always @(posedge clk) begin
         power_cycle <= 0;
+        sound_irq_prev <= sound_irq;
+        if (sound_irq && !sound_irq_prev) sound_latch <= 1;
         if (!reset_n) begin
             overlay <= 1;
             ram_wait <= 0;
@@ -143,6 +172,11 @@ module pb030_bus (
             bank_a <= 0;
             bank_b <= 0;
             bank_c <= 0;
+            ponti_modem <= 0;
+            ponti_sound <= 0;
+            ponti_spi <= 0;
+            ponti_backlight <= 0;
+            sound_latch <= 0;
         end else if (active && !started) begin
             if (target == `PB030_ROM && direct_rom) overlay <= 0;
             if (target == `PB030_JAWS && !cpu_read) begin
@@ -153,6 +187,17 @@ module pb030_bus (
                     6'h10: bank_a <= register_wdata;
                     6'h12: bank_b <= register_wdata;
                     6'h14: bank_c <= register_wdata;
+                    6'h16: if (niagara) begin
+                        case (cpu_addr[11:10])
+                            2'd0: ponti_modem <= register_wdata;
+                            2'd1: begin
+                                ponti_sound <= register_wdata;
+                                if (register_wdata[2] && !ponti_sound[2]) sound_latch <= 0;
+                            end
+                            2'd2: ponti_spi <= register_wdata;
+                            2'd3: ponti_backlight <= register_wdata;
+                        endcase
+                    end
                     6'h20: power_cycle <= 1;
                     6'h22: clock_select <= register_wdata;
                     6'h30: combo <= register_wdata;

@@ -81,16 +81,16 @@ module hps_io #(
 	// Mac ROM (slot 0 or 1) and PMU firmware (slot 2), as bytes
 	reg [7:0] mac_rom [0:262143];
 	reg [7:0] pmu_rom [0:6143];
-	reg [7:0] paired_rom [0:1054719];
-	reg paired;
+	reg [7:0] paired_rom [0:2109439];
+	integer paired_len;
 
 	integer model;
 	initial begin
 		// default: Power on Automatic (bit 21); override with +status=<hex>
 	if (!$value$plusargs("status=%h", status)) status = 128'h0020_0000;
 		model = status[19];
-		paired = $test$plusargs("pb140");
-		if (paired) $readmemh("boot3.hex", paired_rom);
+		if (!$value$plusargs("pb030=%d", paired_len)) paired_len = 0;
+		if (paired_len != 0) $readmemh("boot3.hex", paired_rom, 0, paired_len-1);
 		else begin
 			$readmemh("boot0.hex", mac_rom);
 			$readmemh("boot2.hex", pmu_rom);
@@ -106,10 +106,11 @@ module hps_io #(
 	           S_DONE = 5;
 	reg  [2:0] st = S_IDLE;
 	reg  [1:0] file = 0;          // 0 = Mac ROM, 1 = PMU firmware
-	reg [20:0] pos = 0;
+	reg [21:0] pos = 0;
 	reg [15:0] delay = 16'd2000;
 	reg  [2:0] hold = 0;
-	wire [20:0] len = paired ? 21'd1054720 : file == 0 ? 21'd262144 : 21'd6144;
+	wire paired = paired_len != 0;
+	wire [21:0] len = paired ? paired_len[21:0] : file == 0 ? 22'd262144 : 22'd6144;
 	wire  [7:0] b0 = paired ? paired_rom[pos] : file == 0 ? mac_rom[pos[17:0]] : pmu_rom[pos[12:0]];
 	wire  [7:0] b1 = paired ? paired_rom[pos + 1'd1] :
 		             file == 0 ? mac_rom[pos[17:0] + 1'd1] : pmu_rom[pos[12:0] + 1'd1];
@@ -125,7 +126,7 @@ module hps_io #(
 		        	st <= S_WR;
 		        end
 		S_WR:   begin
-				ioctl_addr <= {6'd0, pos};
+				ioctl_addr <= {5'd0, pos};
 		        	if (pos[15:0] == 0)
 		        		$display("[%0t ps] hps_io: file %0d at byte %0d", $time, file, pos);
 		        	ioctl_dout <= {b1, b0};
@@ -135,8 +136,8 @@ module hps_io #(
 		        end
 		S_HOLD: if (hold) hold <= hold - 1'd1; else st <= S_WAIT;
 		S_WAIT: if (!ioctl_wait) st <= S_NEXT;
-		S_NEXT: if (pos + 21'd2 < len) begin
-		        	pos <= pos + 21'd2;
+		S_NEXT: if (pos + 22'd2 < len) begin
+				pos <= pos + 22'd2;
 		        	st <= S_WR;
 		        end
 		        else begin

@@ -17,6 +17,7 @@
 `define SDRAM_ROM_BASE     25'h0C00000
 `define SDRAM_JAWS_ROM     25'h0D00000
 `define SDRAM_NIAGARA_ROM  25'h0D80000
+`define SDRAM_VSC_VRAM     25'h0E00000
 
 // Byte offsets of each floppy image within the disk region; word = base+off/2.
 // 4 MiB per drive, with ROM slots above the floppy region.

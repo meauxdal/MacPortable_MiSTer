@@ -4,7 +4,7 @@
 #
 #   sh sim/system/run.sh [ms] [extra plusargs...]
 #   MODEL=1 sh sim/system/run.sh 2000      # backlit / PowerBook 100 ROM
-#   PB030_FIRMWARE=/path/to/jaws-only/boot3.rom sh sim/system/run.sh 800
+#   PB030_FIRMWARE=/path/to/boot3.rom PB030_MODEL=1 sh sim/system/run.sh 800
 #   LINT_ONLY=1 TV525=1 sh sim/system/run.sh
 #
 # Needs verilator (5.x). Builds in $WORK (default
@@ -20,13 +20,19 @@ mkdir -p "$WORK"
 cd "$WORK"
 
 if [ -n "${PB030_FIRMWARE:-}" ]; then
-	[ "$(wc -c < "$PB030_FIRMWARE")" = 1054720 ] || {
-		echo 'PB030_FIRMWARE must be a Jaws-only boot3.rom' >&2
-		exit 1
-	}
-	STATUS=${STATUS:-8000200000}
+	PB030_MODEL=${PB030_MODEL:-1}
+	case $PB030_MODEL in
+		[1-7]) ;;
+		*) echo 'PB030_MODEL must be a model index from 1 through 7' >&2; exit 1 ;;
+	esac
+	bytes=$(wc -c < "$PB030_FIRMWARE")
+	case "$bytes:$PB030_MODEL" in
+		1054720:[1-4]|2109440:[1-7]) ;;
+		*) echo 'PB030_FIRMWARE does not contain the selected model pair' >&2; exit 1 ;;
+	esac
+	STATUS=${STATUS:-$(printf '%x' "$(( (PB030_MODEL << 39) | 0x200000 ))")}
 	od -An -v -tx1 -w1 "$PB030_FIRMWARE" > boot3.hex
-	set -- +pb140 "$@"
+	set -- +pb030="$bytes" "$@"
 elif [ "$MODEL" = 1 ]; then
 	ROM="$REPO/rom/Macintosh Portable (backlit), PowerBook 100 (1991-06-06) [96645F9C].rom"
 	STATUS=${STATUS:-00280000}
@@ -39,6 +45,7 @@ if [ -z "${PB030_FIRMWARE:-}" ] && [ "${LINT_ONLY:-0}" != 1 ]; then
 	od -An -v -tx1 -w1 "$REPO"/rom/PMU*.bin > boot2.hex
 fi
 cp "$REPO/rtl/fx68k/microrom.mem" "$REPO/rtl/fx68k/nanorom.mem" .
+cp "$REPO"/rtl/fpu/ucode/ucode.*.hex .
 
 # EXT_DRIVE=0: build a copy of the top with no external floppy drive, as
 # MAME's macprtb has, so the two can be compared access for access
@@ -73,6 +80,7 @@ verilator "$MODE" --timing -j 2 -O3 --x-assign fast --x-initial fast \
 	--timescale-override 1ps/1ps \
 	--top-module tb_top -Mdir obj -o Vtb \
 	-I"$REPO" -I"$R" -I"$R/pmu" -I"$R/fx68k" \
+	-I"$R/fpu" -I"$R/fpu/ucode" \
 	"$REPO/sim/system/stubs.sv" "$REPO/sim/system/tb_top.sv" \
 	"$REPO/sys/video_freak.sv" "$REPO/sys/math.sv" "$R/se30_via.v" \
 	"$R/fx68k/fx68k.sv" "$R/fx68k/fx68kAlu.sv" "$R/fx68k/uaddrPla.sv" \
@@ -86,9 +94,12 @@ verilator "$MODE" --timing -j 2 -O3 --x-assign fast --x-initial fast \
 	"$R/pmu/m740.sv" "$R/pmu/m50753.sv" "$R/pmu/pmu_glue.sv" \
 	"$R/pb030_firmware.sv" \
 	"$R/tg68k/tg68k.v" "$R/tg68k/se30_cache030.v" "$R/tg68k/se30_pace030.v" \
-	"$R/pb030_cpu.sv" "$R/pb030_bus.sv" "$R/pb030_memory.sv" "$R/pb030_jaws.sv" \
+	"$R/pb030_cpu.sv" "$R/pb030_bus.sv" "$R/pb030_memory.sv" "$R/pb030_board.sv" \
+	"$R/pb030_models.sv" "$R/pll_pb030.v" \
+	"$R/fpu/se30_fpu.v" "$R/fpu/se30_fpu_apu.v" "$R/fpu/se30_fpu_cond.v" "$R/fpu/se30_fpu_unpack.v" \
 	"$R/pb030_misc_glu.sv" "$R/pb030_via.sv" "$R/pmu/pb030_pmu.sv" "$R/se30_pram.v" "$R/se30_rtc.v" \
-	"$R/pb030_ddc.sv" "$R/pb030_dfac.sv" "$R/easc.sv" "$R/rate_enable.sv" \
+	"$R/pb030_ddc.sv" "$R/pb030_gsc.sv" "$R/pb030_dfac.sv" "$R/easc.sv" "$R/rate_enable.sv" \
+	"$R/pb030_vsc_regs.sv" \
 	"$R/tv525_pipeline.sv" "$R/tv525_timing.sv" "$R/tv525_video.sv" \
 	"$R/dataController_top.sv" "$R/portableVideo.v" "$R/se30_asc.v" \
 	"$TOP"

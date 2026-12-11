@@ -36,9 +36,6 @@ def find_images(source, names):
                 found[name] = image
                 if found.keys() == names:
                     break
-    missing = names - found.keys()
-    if missing:
-        raise ValueError("Missing verified firmware: " + ", ".join(sorted(missing)))
     return found
 
 
@@ -46,7 +43,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="directory containing the original ROMs")
     parser.add_argument("output", type=Path, help="existing local output directory")
-    parser.add_argument("--slot", action="append", choices=SLOTS, help="build one slot (repeatable)")
+    parser.add_argument("--slot", action="append", choices=SLOTS, help="require one slot (repeatable)")
     parser.add_argument("--jaws-only", action="store_true", help="build slot 3 without Niagara")
     args = parser.parse_args()
     slots = {slot: SLOTS[slot] for slot in (args.slot or SLOTS)}
@@ -58,15 +55,24 @@ def main():
     try:
         if not args.source.is_dir() or not args.output.is_dir():
             raise ValueError("Source and output must be existing directories")
+        images = find_images(args.source, {name for names in slots.values() for name in names})
+        if "3" in slots and not all(name in images for name in slots["3"][2:]):
+            slots["3"] = slots["3"][:2]
+        missing = {name for names in slots.values() for name in names if name not in images}
+        if args.slot and missing:
+            raise ValueError("Missing verified firmware: " + ", ".join(sorted(missing)))
+        slots = {slot: names for slot, names in slots.items() if all(name in images for name in names)}
+        if not slots:
+            raise ValueError("No complete boot slot found in the source directory")
         paths = {slot: args.output / f"boot{slot}.rom" for slot in slots}
         for path in paths.values():
             if path.exists():
                 raise FileExistsError(f"Output already exists: {path}")
-        images = find_images(args.source, {name for names in slots.values() for name in names})
         for slot, names in slots.items():
             with paths[slot].open("xb") as output:
                 for name in names:
                     output.write(images[name])
+            print(f"{paths[slot].name}: {', '.join(names)}")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

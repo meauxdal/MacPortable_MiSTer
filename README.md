@@ -16,9 +16,11 @@ Put these files in `/media/fat/games/MacPortable`:
 
 Both Macintosh Portable LCD revisions use `boot0.rom`. Set **Portable LCD** to **Backlit** for the M5126 and reset to apply it. The setting changes the model ID read by the Portable control panel.
 
-`python scripts/powerbook-firmware.py "path/to/originals" local` verifies original images by SHA-1 and generates the boot files in an existing local directory. Use `--slot 0 --slot 2` for the Portable or `--slot 1 --slot 2` for the PowerBook 100. The tool leaves existing files in place.
+`python scripts/powerbook-firmware.py "path/to/originals" local` verifies original images by SHA-1 and generates each available boot slot in an existing local directory. Use `--slot 0 --slot 2` to require only the Portable files or `--slot 1 --slot 2` for the PowerBook 100. The tool leaves existing files in place.
 
-The firmware loader reserves `boot3.rom` for the 68030 PowerBooks under development. Its layout is Jaws system ROM (`420DBFF3`), PMU v2, Niagara system ROM (`E33B2724`), PMU v3, with no padding. Each system ROM is 1 MiB and each PMU ROM is 6 KiB. Use `--slot 3 --jaws-only` when preparing a file with only the Jaws pair.
+The 68030 PowerBooks under development use `boot3.rom`. Its layout is Jaws system ROM (`420DBFF3`), PMU v2, Niagara system ROM (`E33B2724`), PMU v3, with no padding. Each system ROM is 1 MiB and each PMU ROM is 6 KiB. Use `--slot 3 --jaws-only` for the 140, 145, 145B and 170 when Niagara originals are unavailable. The 160, 165 and 180 use the full file.
+
+Choose **68030 PowerBook**, then **Apply and reset**. These models use the separate **68030 PowerBook PRAM image** entry. The internal display paths are implemented. Guest boot and MiSTer timing still need validation, and Niagara external display support currently covers register access and open monitor sense lines.
 
 ## Use
 
