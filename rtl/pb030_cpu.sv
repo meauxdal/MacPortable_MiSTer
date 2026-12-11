@@ -1,6 +1,9 @@
-// TG68K and FPU run from the 66 MHz PLL. A single outstanding request
-// crosses to the board clock, with its payload held through completion.
-module pb030_cpu (
+// A single outstanding request is held through completion. The 140
+// baseline clocks the CPU and board from the same 31.3344 MHz output.
+module pb030_cpu #(
+    parameter BOARD_CLOCK = 0,
+    parameter WITH_FPU = 1
+) (
     input  wire        clk,
     input  wire        fast_clk,
     input  wire [1:0]  clock_id,  // 16, 25, 33 or 8 MHz
@@ -48,21 +51,30 @@ module pb030_cpu (
     always @(posedge clk) peripheral_sync <= {peripheral_sync[0], core_reset_out};
     assign peripheral_reset_n = peripheral_sync[1];
 
-    // A phase enable represents one half cycle. Steps are twice the
-    // CPU clock in units of 100 Hz, with 66 MHz as the accumulator period.
-    reg [19:0] phase_count = 0;
+    wire phase_tick;
+    generate
+        if (BOARD_CLOCK) begin : board_rate
+            // Each fabric cycle is a CPU half cycle. Econo halves that rate.
+            reg divide_by_two = 0;
+            always @(posedge fast_clk) divide_by_two <= !divide_by_two;
+            assign phase_tick = clock_sync != 2'd3 || !divide_by_two;
+        end else begin : pll_rate
+            // Steps are twice the CPU clock in units of 100 Hz.
+            reg [19:0] phase_count = 0;
+            wire [20:0] step = clock_sync == 2'd0 ? 21'd313344 :
+                               clock_sync == 2'd1 ? 21'd500000 :
+                               clock_sync == 2'd2 ? 21'd660000 : 21'd156672;
+            wire [20:0] sum = {1'b0, phase_count} + step;
+            assign phase_tick = sum >= 21'd660000;
+            wire [20:0] phase_next = phase_tick ? sum - 21'd660000 : sum;
+            always @(posedge fast_clk) phase_count <= phase_next[19:0];
+        end
+    endgenerate
     reg phase = 0;
-    wire [20:0] step = clock_sync == 2'd0 ? 21'd313344 :
-                       clock_sync == 2'd1 ? 21'd500000 :
-                       clock_sync == 2'd2 ? 21'd660000 : 21'd156672;
-    wire [20:0] sum = {1'b0, phase_count} + step;
-    wire phase_tick = sum >= 21'd660000;
-    wire [20:0] phase_next = phase_tick ? sum - 21'd660000 : sum;
     wire run_phases = halt_sync[1] || !reset_sync[1];
     wire phi1 = phase_tick && !phase && run_phases;
     wire phi2 = phase_tick && phase && run_phases;
     always @(posedge fast_clk) begin
-        phase_count <= phase_next[19:0];
         if (phase_tick) phase <= !phase;
     end
 
@@ -74,6 +86,7 @@ module pb030_cpu (
     wire active = !core_as_n && !core_ds_n;
     wire cpu_space = core_fc == 3'd7;
     wire fpu_cs = active && cpu_space && core_addr[19:13] == 7'b0010001;
+    wire fpu_enabled = WITH_FPU && fpu_present;
     wire reply_valid = sent && reply_sync[1] == req;
     assign {addr, wdata, read_cycle, fc, size} = board_payload;
     assign as_n = !board_busy;
@@ -117,8 +130,8 @@ module pb030_cpu (
         .reset_n(reset_sync[1]), .ecs(), .cpu_addr(core_addr), .cpu_as_n(core_as_n), .cpu_ds_n(core_ds_n),
         .cpu_rw_n(core_read), .cpu_fc(core_fc), .cpu_siz(core_size), .cpu_dout(core_wdata),
         .cpu_din(fpu_cs ? fpu_rdata : result[34:3]),
-        .dsack_n(fpu_cs && fpu_present ? fpu_ack : reply_valid ? result[2:1] : 2'b11),
-        .berr((fpu_cs && !fpu_present) || (reply_valid && result[0])), .cbreq(), .cback(1'b0),
+        .dsack_n(fpu_cs && fpu_enabled ? fpu_ack : reply_valid ? result[2:1] : 2'b11),
+        .berr((fpu_cs && !fpu_enabled) || (reply_valid && result[0])), .cbreq(), .cback(1'b0),
         .ipl_n(ipl_sync), .cdis(cache_disable), .coff(2'b00), .pace_en(1'b1), .post_en(1'b0),
         .xc_en(1'b0), .xc_flush(1'b0), .xc_big(1'b0), .dbg_xc(),
         .reset_out_n(core_reset_out), .halted(),
@@ -131,15 +144,22 @@ module pb030_cpu (
 `else
     localparam FPU_UCODE = "rtl/fpu/ucode/";
 `endif
-    se30_fpu #(
-        .UROM_HEX({FPU_UCODE, "ucode.urom.hex"}), .NROM_HEX({FPU_UCODE, "ucode.nrom.hex"}),
-        .ENTRY_HEX({FPU_UCODE, "ucode.entry.hex"}), .KROM_HEX({FPU_UCODE, "ucode.krom.hex"}),
-        .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}), .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}),
-        .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"})
-    ) fpu (
-        .clk(fast_clk), .ce(phi1), .reset(!reset_sync[1] || !core_reset_out || !fpu_present),
-        .cs(fpu_cs && fpu_present), .rw(core_read), .a(core_addr[4:0]), .din(core_wdata),
-        .dout(fpu_rdata), .dsack_n(fpu_ack), .dbg_exop(), .dbg_clocks(), .dbg_err(), .dbg_state(), .dbg_busy()
-    );
+    generate
+        if (WITH_FPU) begin : with_fpu
+            se30_fpu #(
+                .UROM_HEX({FPU_UCODE, "ucode.urom.hex"}), .NROM_HEX({FPU_UCODE, "ucode.nrom.hex"}),
+                .ENTRY_HEX({FPU_UCODE, "ucode.entry.hex"}), .KROM_HEX({FPU_UCODE, "ucode.krom.hex"}),
+                .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}), .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}),
+                .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"})
+            ) fpu (
+                .clk(fast_clk), .ce(phi1), .reset(!reset_sync[1] || !core_reset_out || !fpu_enabled),
+                .cs(fpu_cs && fpu_enabled), .rw(core_read), .a(core_addr[4:0]), .din(core_wdata),
+                .dout(fpu_rdata), .dsack_n(fpu_ack), .dbg_exop(), .dbg_clocks(), .dbg_err(), .dbg_state(), .dbg_busy()
+            );
+        end else begin : no_fpu
+            assign fpu_rdata = 0;
+            assign fpu_ack = 2'b11;
+        end
+    endgenerate
 `endif
 endmodule

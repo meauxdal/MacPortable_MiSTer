@@ -1,6 +1,8 @@
 `include "rtl/pb030_bus.vh"
 
-module pb030_board (
+module pb030_board #(
+    parameter PB140_ONLY = 0
+) (
     input  wire        clk,
     input  wire        cpu_clk,
     input  wire        phi1,
@@ -109,7 +111,7 @@ module pb030_board (
         .ps2_key(ps2_key), .ps2_mouse(ps2_mouse), .mouseDivQuarters(mouse_div),
         .capslock(capslock), .anykey(anykey)
     );
-    pb030_cpu cpu (
+    pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .WITH_FPU(!PB140_ONLY)) cpu (
         .clk(clk), .fast_clk(cpu_clk), .clock_id(cpu_clock_id), .fpu_present(fpu_present),
         .reset_n(cpu_reset_n), .halt_n(pmu_halt_n),
         .addr(addr), .as_n(as_n), .ds_n(ds_n), .read_cycle(read_cycle), .fc(fc), .size(size),
@@ -221,19 +223,26 @@ module pb030_board (
     assign mono_read = read_cycle;
     assign mono_blank = disp_blank;
     always @(posedge clk) ddc_done <= mono_select;
-    pb030_gsc gsc (
-        .clk(clk), .reset_n(board_reset_n), .lcd_blank(disp_blank), .vram_start(device_start && display && niagara),
-        .reg_start(device_start && gsc_reg), .read_cycle(read_cycle), .addr(addr[16:0]),
-        .byte_enable(byte_enable), .wdata(wdata), .reg_wdata(register_wdata), .rdata(gsc_data), .vram_done(gsc_done),
-        .hsync(gsc_hs), .vsync(gsc_vs), .vblank_n(gsc_vblank_n), .de(gsc_de), .luma(gsc_luma)
-    );
-    pb030_vsc_regs vsc_regs (
-        .clk(clk), .reset_n(board_reset_n), .write_reg(device_start && vsc_reg && !read_cycle),
-        .read_reg(device_start && vsc_reg && read_cycle), .page(vsc_page),
-        .addr(addr[7:0]), .data_in(register_wdata), .data_out(vsc_read), .monitor(monitor),
-        .vblank_toggle(vsc_vblank_toggle), .irq(vsc_irq), .timing(vsc_timing),
-        .video_clk(vsc_video_clk), .pixel_index(vsc_pixel_index), .pixel_rgb(vsc_rgb)
-    );
+    generate
+        if (!PB140_ONLY) begin : niagara_video
+            pb030_gsc gsc (
+                .clk(clk), .reset_n(board_reset_n), .lcd_blank(disp_blank), .vram_start(device_start && display && niagara),
+                .reg_start(device_start && gsc_reg), .read_cycle(read_cycle), .addr(addr[16:0]),
+                .byte_enable(byte_enable), .wdata(wdata), .reg_wdata(register_wdata), .rdata(gsc_data), .vram_done(gsc_done),
+                .hsync(gsc_hs), .vsync(gsc_vs), .vblank_n(gsc_vblank_n), .de(gsc_de), .luma(gsc_luma)
+            );
+            pb030_vsc_regs vsc_regs (
+                .clk(clk), .reset_n(board_reset_n), .write_reg(device_start && vsc_reg && !read_cycle),
+                .read_reg(device_start && vsc_reg && read_cycle), .page(vsc_page),
+                .addr(addr[7:0]), .data_in(register_wdata), .data_out(vsc_read), .monitor(monitor),
+                .vblank_toggle(vsc_vblank_toggle), .irq(vsc_irq), .timing(vsc_timing),
+                .video_clk(vsc_video_clk), .pixel_index(vsc_pixel_index), .pixel_rgb(vsc_rgb)
+            );
+        end else begin : jaws_video
+            assign {gsc_hs, gsc_vs, gsc_vblank_n, gsc_de, gsc_luma, gsc_data, gsc_done} = 0;
+            assign {vsc_read, vsc_irq, vsc_timing, vsc_rgb} = 0;
+        end
+    endgenerate
     wire signed [15:0] easc_l, easc_r;
     easc #(.SYS_CLK_HZ(31_334_400)) sound (
         .clk(clk), .nreset(storage_reset_n), .ce(1'b1), .sel(device_start && easc_selected), .write(!read_cycle),
