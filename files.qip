@@ -1,9 +1,3 @@
-if {[info exists mac_powerbook_030]} {
-    set_global_assignment -name QIP_FILE rtl/tg68k/tg68k.qip
-    set_global_assignment -name SDC_FILE rtl/pb030_cpu.sdc
-} else {
-    set_global_assignment -name QIP_FILE rtl/fx68k/fx68k.qip
-}
 set_global_assignment -name VERILOG_FILE rtl/sdram.v
 set_global_assignment -name VERILOG_FILE rtl/scsi.v
 set_global_assignment -name VERILOG_FILE rtl/se30_ncr53c80.v
