@@ -118,7 +118,9 @@ module m50753 #(parameter DUAL_ROM = 0)
 	// memories
 
 	reg  [7:0] rom [0:6143];
-	reg  [7:0] ram [0:191];
+	// The CPU consumes RAM data on a later CE, after its write has settled.
+	// The host likewise reads PRAM separately from its image writes.
+	(* ramstyle = "M10K, no_rw_check" *) reg [7:0] ram [0:191];
 	reg  [7:0] rom_q, ram_q;
 
 	// block RAM power-up contents (the FPGA's initial image, and the same
