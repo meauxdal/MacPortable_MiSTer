@@ -61,6 +61,21 @@ module tb_top;
 	reg  [3:0] c_kind;   // 0 none, 1 VIA, 2 SCC, 3 SCSI, 4 SWIM, 5 ASC,
 	                     // 6 PDS ID, 7 unmapped, 8 IACK
 
+	reg pb140_entry = 0;
+	always @(posedge emu.clk_sys) begin
+		if ($test$plusargs("pb140") && emu.powerbook.device_start &&
+		    emu.powerbook.addr[31:28] == 4'h4 && !pb140_entry) begin
+			pb140_entry <= 1;
+			$display("PB140 entered high ROM at %h (%0t ps)", emu.powerbook.addr, $time);
+		end
+	end
+
+	final begin
+		if ($test$plusargs("pb140"))
+			$display("PB140 summary: pair=%b CPU reset released=%b entered high ROM=%b",
+			         emu.jaws_firmware_ready, emu.pb030_cpu_reset_n, pb140_entry);
+	end
+
 	function automatic [3:0] kind_of(input [2:0] f);
 		if (f == 3'b111)           kind_of = 4'd8;
 		else if (emu.selectVIA)    kind_of = 4'd1;

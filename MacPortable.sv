@@ -21,6 +21,7 @@
 
 // SDRAM region map: RAM, boot ROMs, floppy image staging
 `include "rtl/sdram_map.vh"
+`include "rtl/pb030_bus.vh"
 
 module emu
 (
@@ -99,6 +100,7 @@ localparam CONF_STR = {
 	// may still have them set, so a new option there must treat that as
 	// harmless.
 	"OJ,Model,Portable,PowerBook 100;",
+	"O[41:39],68030 PowerBook,Off,PowerBook 140;",
 	"H4OU,Portable LCD,Original,Backlit;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
 	// The Portable has no power switch: after a PMU reset it waits for a key
@@ -121,6 +123,8 @@ localparam CONF_STR = {
 	// the PMU's 128 PRAM bytes, kept across core loads (PRAM image block
 	// below);
 	"P2SC6,NVR,PRAM image;",
+	"P2SC8,NVR,68030 PowerBook PRAM image;",
+	"P2R[42],Clear 68030 PowerBook PRAM;",
 	// bit 20 has never been used: a momentary option on a bit an old saved
 	// config left set would fire at every core load
 	"P2RK,Clear PRAM and reset;",
@@ -200,9 +204,9 @@ pll pll
 );
 
 reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
-// Separate from the saved Portable/PB100 choice on bit 19. The 68030
-// model menu is added when its board is connected: 0 = legacy, 1 = PB140.
+// Separate from the saved Portable/PB100 choice on bit 19.
 reg [2:0] status_pb030_model = 0;
+wire pb030_enable = status_pb030_model == 3'd1;
 reg       status_backlit;
 reg       status_floppy_disconnected;
 reg [3:0] status_mem;    // Memory index: ramMB - 1
@@ -214,7 +218,8 @@ always @(posedge clk_sys) begin
 
 	if (clk8_en_p) begin
 		// various sources can reset the mac
-		if(~pll_locked || status[0] || buttons[1] || RESET || ~_cpuReset_o || pram_hold) begin
+		if(~pll_locked || status[0] || buttons[1] || RESET ||
+		   (!pb030_enable && (~_cpuReset_o || pram_hold))) begin
 			rst_cnt <= '1;
 			n_reset <= 0;
 		end
@@ -252,9 +257,10 @@ wire pmu_disp_blank;           // the PMU's DISP BLANK/, for the 640x400 video
 localparam SCSI_DEVS   = 3;
 localparam SCSI_CD_DEV = 2;
 // VDNUM: slots 0/1 SCSI disks, 2/3 floppies, 4 CD-ROM, 5 unused,
-// 6 the PRAM image. Slot 7 must stay empty: Main's mount notice uses
-// bit 7 as the read-only flag (see MacLC.sv).
-localparam VDNUM = 7;
+// 6 the Portable/PB100 PRAM image, and 8 the 68030 PowerBook RTC image.
+// Slot 7 must stay empty: Main's mount notice uses bit 7 as read-only.
+localparam VDNUM = 9;
+localparam VD_PB030_PRAM = 8;
 
 // the status register is controlled by the on screen display (OSD)
 wire [127:0] status;
@@ -289,6 +295,8 @@ assign sd_blk_cnt[3] = 6'd0;
 assign sd_blk_cnt[4] = scsi_sd_blk_cnt[SCSI_CD_DEV];
 assign sd_blk_cnt[5] = 6'd0;
 assign sd_blk_cnt[6] = 6'd0;
+assign sd_blk_cnt[7] = 6'd0;
+assign sd_blk_cnt[VD_PB030_PRAM] = 6'd0;
 assign sd_lba[0] = scsi_sd_lba[0];
 assign sd_lba[1] = scsi_sd_lba[1];
 assign sd_lba[4] = scsi_sd_lba[SCSI_CD_DEV];
@@ -299,6 +307,9 @@ assign sd_buff_din[4] = scsi_sd_buff_din[SCSI_CD_DEV];
 // Slot 5 is unused. Keep the PRAM image on its existing slot 6.
 assign sd_lba[5] = 0;
 assign sd_buff_din[5] = 0;
+assign sd_lba[7] = 0;
+assign sd_buff_din[7] = 0;
+assign sd_lba[VD_PB030_PRAM] = 0;
 
 // CD-ROM drive present; disabled (status[18]) makes the target never answer
 wire cd_enable = ~status[18];
@@ -765,6 +776,7 @@ end
 // Bit 2 shows "Changes pending" until reset latches the hardware settings
 // or loads a PRAM image mounted from the OSD.
 wire osd_pending = (status[19]    != status_model) |
+                   (status[41:39] != status_pb030_model) |
                    (status[31]   != status_floppy_disconnected) |
                    (!status[19] && (status[30] != status_backlit)) |
                    (status[4:1]   != status_mem)   |
@@ -860,6 +872,11 @@ wire memory_timing_hold;
 
 // peripherals
 wire pixelOut, _vblank, vid_de, hsync, vsync;
+wire legacy_pixel, legacy_vblank_n, legacy_de, legacy_hs, legacy_vs;
+wire pb030_pixel, pb030_vblank_n, pb030_de, pb030_hs, pb030_vs;
+assign {pixelOut, _vblank, vid_de, hsync, vsync} = pb030_enable ?
+       {pb030_pixel, pb030_vblank_n, pb030_de, pb030_hs, pb030_vs} :
+       {legacy_pixel, legacy_vblank_n, legacy_de, legacy_hs, legacy_vs};
 wire [15:0] vramDataOut;
 wire memoryOverlayOn, selectSCSI, selectSCC, selectSWIM, selectVIA, selectRAM, selectROM, selectOverlayOff;
 wire selectVRAM, selectASC, selectPDSID, selectNone;
@@ -888,6 +905,27 @@ wire [15:0] flpDataOut;
 wire        swimReady;
 wire        flp_hdsel, flp_drvsel;
 
+wire pb030_storage_active, pb030_storage_reset, pb030_floppy_head;
+wire [3:0] pb030_storage_target;
+wire [15:0] pb030_storage_addr;
+wire pb030_storage_read, pb030_scsi_irq, pb030_scc_irq;
+wire [7:0] pb030_storage_wdata;
+wire pb030_cpu_reset_n, pb030_capslock, legacy_capslock;
+wire signed [15:0] pb030_audio_l, pb030_audio_r, legacy_audio_l, legacy_audio_r;
+wire shared_scsi = pb030_enable ? pb030_storage_active &&
+                  (pb030_storage_target == `PB030_SCSI || pb030_storage_target == `PB030_SCSI_DMA) : selectSCSI;
+wire shared_scc = pb030_enable ? pb030_storage_active && pb030_storage_target == `PB030_SCC : selectSCC;
+wire shared_swim = pb030_enable ? pb030_storage_active && pb030_storage_target == `PB030_SWIM : selectSWIM;
+wire shared_uds_n = pb030_enable ? !pb030_storage_active : _cpuUDS;
+wire shared_lds_n = pb030_enable ? 1'b1 : _cpuLDS;
+wire [15:0] shared_addr = pb030_enable ? pb030_storage_addr : cpuAddr[15:0];
+wire [15:0] shared_wdata = pb030_enable ? {2{pb030_storage_wdata}} : cpuDataOut;
+wire pb030_storage_ready = shared_scsi ? !scsi_bus_hold : shared_scc ? !scc_bus_hold : swimReady;
+assign capslock = pb030_enable ? pb030_capslock : legacy_capslock;
+assign asc_l = pb030_enable ? pb030_audio_l : legacy_audio_l;
+assign asc_r = pb030_enable ? pb030_audio_r : legacy_audio_r;
+wire cpu_mem_slot;
+
 // The VIA model uses the CPU's synchronous E-clock cycle. Interrupt
 // acknowledges also use VPA for autovectors.
 wire vpa_cycle = selectVIA || cpuFC == 3'b111;
@@ -908,8 +946,8 @@ wire        floppy_trace_cstin;
 
 fx68k fx68k (
 	.clk        ( clk_sys ),
-	.extReset   ( !_cpuReset ),
-	.pwrUp      ( !_cpuReset ),
+	.extReset   ( !_cpuReset || pb030_enable ),
+	.pwrUp      ( !_cpuReset || pb030_enable ),
 	.enPhi1     ( clk16_en_p ),
 	.enPhi2     ( clk16_en_n ),
 
@@ -953,8 +991,8 @@ portableVideo lcd (
 	._cpuRW(_cpuRW), ._cpuUDS(_cpuUDS), ._cpuLDS(_cpuLDS),
 	.cpuDataOut(vramDataOut),
 	.dispBlank(pmu_disp_blank),
-	.hsync(hsync), .vsync(vsync), ._vblank(_vblank), .de(vid_de),
-	.pixelOut(pixelOut)
+	.hsync(legacy_hs), .vsync(legacy_vs), ._vblank(legacy_vblank_n), .de(legacy_de),
+	.pixelOut(legacy_pixel)
 );
 
 addrController_top ac0
@@ -985,7 +1023,7 @@ addrController_top ac0
 	._ramOE(_ramOE), 
 	._ramWE(_ramWE),
 	.dioBusControl(dioBusControl),	
-	.cpuBusControl(),
+	.cpuBusControl(cpu_mem_slot),
 	.selectSCSI(selectSCSI),
 	.selectSCC(selectSCC),
 	.selectSWIM(selectSWIM),
@@ -1037,25 +1075,30 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.dispBlank(pmu_disp_blank),
 	._cpuReset(_cpuReset),
 	._cpuIPL(_cpuIPL),
-	._cpuUDS(_cpuUDS), 
-	._cpuLDS(_cpuLDS), 
-	._cpuRW(_cpuRW), 
+	._cpuUDS(shared_uds_n),
+	._cpuLDS(shared_lds_n),
+	._cpuRW(pb030_enable ? pb030_storage_read : _cpuRW),
 	._cpuVMA(_cpuVMA),
-	.cpuDataIn(cpuDataOut),
+	.cpuDataIn(shared_wdata),
 	.cpuDataOut(dataControllerDataOut), 	
 	.scsi_bus_hold(scsi_bus_hold),
 	.scc_bus_hold(scc_bus_hold),
 	.asc_bus_hold(asc_bus_hold),
-	.cpuAddrRegHi(cpuAddr[12:9]),
-	.cpuAddrRegMid(cpuAddr[6:4]),  // for SCSI
-	.cpuAddrRegLo(cpuAddr[2:1]),		
-	.selectSCSI(selectSCSI),
-	.selectSCC(selectSCC),
-	.selectSWIM(selectSWIM),
+	.cpuAddrRegHi(shared_addr[12:9]),
+	.cpuAddrRegMid(shared_addr[6:4]),  // for SCSI
+	.cpuAddrRegLo(shared_addr[2:1]),
+	.selectSCSI(shared_scsi),
+	.selectSCC(shared_scc),
+	.selectSWIM(shared_swim),
 	.selectVIA(selectVIA),
 	.selectOverlayOff(selectOverlayOff),
 	.selectVRAM(selectVRAM),
 	.vramDataOut(vramDataOut),
+	.pb030_io(pb030_enable), .pb030_reset_n(pb030_storage_reset),
+	.pb030_scsi_dma(pb030_storage_target == `PB030_SCSI_DMA ||
+	                (pb030_storage_read ? (shared_addr[6:4] == 3'd6 && shared_addr[12:0] >= 13'h260) :
+	                                     (shared_addr[6:4] == 3'd0 && shared_addr[12:0] >= 13'h200))),
+	.pb030_scsi_irq(pb030_scsi_irq), .pb030_scc_irq(pb030_scc_irq),
 	.selectASC(selectASC),
 	.cpuAddrLow(cpuAddr[15:1]),
 	.selectPDSID(selectPDSID),
@@ -1068,7 +1111,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 
 	// peripherals
 	.ps2_key(ps2_key_mac),
-	.capslock(capslock),
+	.capslock(legacy_capslock),
 	.ps2_mouse(ps2_mouse),
 	.mouseDivQuarters(mouse_div_quarters),
 	// serial uart
@@ -1086,12 +1129,12 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.pram_guest_wr(pram_guest_wr),
 
 	// video
-	._vblank(_vblank), 
+	._vblank(legacy_vblank_n),
 
 	.memoryOverlayOn(memoryOverlayOn),
 
-	.asc_l(asc_l),
-	.asc_r(asc_r),
+	.asc_l(legacy_audio_l),
+	.asc_r(legacy_audio_r),
 
 	.swimDataOut(flpDataOut),
 	.hdsel(flp_hdsel),
@@ -1120,8 +1163,9 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 
 // Block requests use the same slot numbering as sd_lba and sd_buff_din.
 wire [1:0] flp_sd_rd, flp_sd_wr;
-assign sd_rd = {pram_sd_rd, 1'b0, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
-assign sd_wr = {pram_sd_wr, 1'b0, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
+wire pb030_pram_sd_rd, pb030_pram_sd_wr;
+assign sd_rd = {pb030_pram_sd_rd, 1'b0, pram_sd_rd, 1'b0, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
+assign sd_wr = {pb030_pram_sd_wr, 1'b0, pram_sd_wr, 1'b0, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
 
 // The SWIM, its FDHDs and their image chains, from the SE/30 core.
 portable_floppy #(.EXT_DRIVE(1)) flp
@@ -1129,17 +1173,18 @@ portable_floppy #(.EXT_DRIVE(1)) flp
 	.clk(clk_sys),
 	.c16_en(clk16_en_p),
 	.reset_n(pll_locked),     // power-up only: a reset keeps the disk in
-	.mac_reset_n(_cpuReset),
+	.mac_reset_n(pb030_enable ? pb030_storage_reset : _cpuReset),
 
-	.selectSWIM(selectSWIM),
-	._cpuUDS(_cpuUDS),
-	._cpuLDS(_cpuLDS),
-	.cpuAddrRegHi(cpuAddr[12:9]),
-	.dataIn(cpuDataOut),
+	.selectSWIM(shared_swim),
+	._cpuUDS(shared_uds_n),
+	._cpuLDS(shared_lds_n),
+	.cpuAddrRegHi(shared_addr[12:9]),
+	.dataIn(shared_wdata),
 	.dataOut(flpDataOut),
 	.bus_ready(swimReady),
-	.hdsel(flp_hdsel),
+	.hdsel(pb030_enable ? pb030_floppy_head : flp_hdsel),
 	.drvsel(flp_drvsel),
+	.pb030_drive_select(pb030_enable),
 	.disconnect_internal(status_floppy_disconnected),
 
 	.img_mounted(img_mounted[3:2]),
@@ -1259,18 +1304,65 @@ wire download_cycle = dio_download && dioBusControl;
 
 // region bases from rtl/sdram_map.vh
 wire dsk_cycle = dskLoadWrEn || dskLoadRdEn;
+wire pb030_slot_req, pb030_slot_read;
+wire [24:0] pb030_slot_addr;
+wire [15:0] pb030_slot_wdata;
+wire [1:0] pb030_slot_bytes;
+reg pb030_slot_granted = 0;
+always @(posedge clk_sys) begin
+	if (clk8_en_p) pb030_slot_granted <= pb030_enable && !cpu_mem_slot && pb030_slot_req;
+end
+wire pb030_slot_done = pb030_slot_granted && clk8_en_p;
 
 wire [24:0] sdram_addr = download_cycle ? (`SDRAM_ROM_BASE  + dio_a[20:0])       :
+                         pb030_slot_granted ? pb030_slot_addr                  :
                          ~_romOE        ? (`SDRAM_ROM_BASE  + rom_read_addr)     :
                          dsk_cycle      ? (`SDRAM_DISK_BASE + memoryAddr[22:1])  :
                                           (`SDRAM_RAM_BASE  + memoryAddr[23:1]);
 
-wire [15:0] sdram_din  = download_cycle ? dio_data  : dskLoadWrEn ? slot3_wr_data : memoryDataOut;
-wire  [1:0] sdram_ds   = download_cycle ? 2'b11     : dskLoadWrEn ? slot3_wr_ds    : { !_memoryUDS, !_memoryLDS };
-wire        sdram_we   = download_cycle ? dio_write : dskLoadWrEn ? 1'b1           : !_ramWE;
-wire        sdram_oe   = download_cycle ? 1'b0                  : (!_ramOE || !_romOE || dskLoadRdEn);
+wire [15:0] sdram_din  = download_cycle ? dio_data  : pb030_slot_granted ? pb030_slot_wdata :
+                         dskLoadWrEn ? slot3_wr_data : memoryDataOut;
+wire  [1:0] sdram_ds   = download_cycle ? 2'b11 : pb030_slot_granted ? pb030_slot_bytes :
+                         dskLoadWrEn ? slot3_wr_ds : { !_memoryUDS, !_memoryLDS };
+wire        sdram_we   = download_cycle ? dio_write : pb030_slot_granted ? !pb030_slot_read :
+                         dskLoadWrEn || !_ramWE;
+wire        sdram_oe   = download_cycle ? 1'b0 : pb030_slot_granted ? pb030_slot_read :
+                         (!_ramOE || !_romOE || dskLoadRdEn);
 
 wire [15:0] sdram_out;
+
+wire pb030_pram_ready, pb030_pram_restart, pb030_pram_we, pb030_pram_dirty;
+wire [7:0] pb030_pram_wa, pb030_pram_wd, pb030_pram_ra, pb030_pram_rd;
+se30_pram #(.BACKSTOP(7_833_600)) pb030_pram (
+	.clk(clk_sys), .reset(!pll_locked), .osd_open(OSD_STATUS), .wipe(status[42]),
+	.img_mounted(img_mounted[VD_PB030_PRAM]), .img_present(img_size != 0),
+	.sd_rd(pb030_pram_sd_rd), .sd_wr(pb030_pram_sd_wr), .sd_ack(sd_ack[VD_PB030_PRAM]),
+	.sd_buff_addr(sd_buff_addr[7:0]), .sd_buff_dout(sd_buff_dout), .sd_buff_wr(sd_buff_wr),
+	.sd_buff_din(sd_buff_din[VD_PB030_PRAM]), .h_we(pb030_pram_we), .h_addr(pb030_pram_wa),
+	.h_wdata(pb030_pram_wd), .h_raddr(pb030_pram_ra), .h_rdata(pb030_pram_rd),
+	.pram_wr(pb030_pram_dirty), .ready(pb030_pram_ready), .restart(pb030_pram_restart), .dbg()
+);
+
+pb030_jaws powerbook (
+	.clk(clk_sys), .phi1(clk16_en_p), .phi2(clk16_en_n),
+	.reset_n(pb030_enable && n_reset && jaws_firmware_ready && !pb030_loading &&
+	         pb030_pram_ready && !pb030_pram_restart),
+	.auto_power(status[21]), .pmu_wr(pb030_pmu_write && !pb030_niagara),
+	.pmu_addr(pb030_pmu_byte_addr), .pmu_word(ioctl_data), .timestamp(TIMESTAMP),
+	.ps2_key(ps2_key_mac), .ps2_mouse(ps2_mouse), .mouse_div(mouse_div_quarters),
+	.capslock(pb030_capslock), .cpu_reset_n(pb030_cpu_reset_n), .storage_reset_n(pb030_storage_reset),
+	.floppy_head(pb030_floppy_head), .storage_active(pb030_storage_active),
+	.storage_target(pb030_storage_target), .storage_addr(pb030_storage_addr),
+	.storage_read(pb030_storage_read), .storage_wdata(pb030_storage_wdata),
+	.storage_rdata(dataControllerDataOut[15:8]), .storage_ready(pb030_storage_ready),
+	.scsi_irq(pb030_scsi_irq), .scc_irq(pb030_scc_irq),
+	.slot_req(pb030_slot_req), .slot_read(pb030_slot_read), .slot_addr(pb030_slot_addr),
+	.slot_wdata(pb030_slot_wdata), .slot_bytes(pb030_slot_bytes), .slot_done(pb030_slot_done), .slot_rdata(sdram_out),
+	.pram_we(pb030_pram_we), .pram_write_addr(pb030_pram_wa), .pram_write_data(pb030_pram_wd),
+	.pram_read_addr(pb030_pram_ra), .pram_read_data(pb030_pram_rd), .pram_dirty(pb030_pram_dirty),
+	.hsync(pb030_hs), .vsync(pb030_vs), .vblank_n(pb030_vblank_n), .de(pb030_de), .pixel(pb030_pixel),
+	.audio_l(pb030_audio_l), .audio_r(pb030_audio_r)
+);
 
 assign SDRAM_CKE = 1;
 

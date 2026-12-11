@@ -22,6 +22,7 @@ module tb_scc;
 		.cpuAddrRegLo(addr[2:1]), .cpuDataIn(data_in), .cpuDataOut(data_out),
 		._cpuUDS(uds_n), ._cpuLDS(lds_n), ._cpuRW(rw), .scc_bus_hold(hold_bus),
 		.selectSWIM(1'b0), .selectVIA(1'b0), .selectSCSI(1'b0), .selectVRAM(1'b0),
+		.pb030_io(1'b0), .pb030_reset_n(1'b0), .pb030_scsi_dma(1'b0),
 		.selectPDSID(1'b0), .selectASC(1'b0), .selectNone(1'b0),
 		.interruptSwitch(switch_irq), ._cpuIPL(ipl_n),
 		.serialIn(1'b1), .serialCTS(1'b1)

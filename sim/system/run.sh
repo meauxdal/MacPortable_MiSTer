@@ -4,6 +4,8 @@
 #
 #   sh sim/system/run.sh [ms] [extra plusargs...]
 #   MODEL=1 sh sim/system/run.sh 2000      # backlit / PowerBook 100 ROM
+#   PB030_FIRMWARE=/path/to/jaws-only/boot3.rom sh sim/system/run.sh 800
+#   LINT_ONLY=1 TV525=1 sh sim/system/run.sh
 #
 # Needs verilator (5.x). Builds in $WORK (default
 # ~/macportable_syssim, outside the repo) and leaves io.log, pc.log and
@@ -17,15 +19,25 @@ MODEL=${MODEL:-0}
 mkdir -p "$WORK"
 cd "$WORK"
 
-if [ "$MODEL" = 1 ]; then
+if [ -n "${PB030_FIRMWARE:-}" ]; then
+	[ "$(wc -c < "$PB030_FIRMWARE")" = 1054720 ] || {
+		echo 'PB030_FIRMWARE must be a Jaws-only boot3.rom' >&2
+		exit 1
+	}
+	STATUS=${STATUS:-8000200000}
+	od -An -v -tx1 -w1 "$PB030_FIRMWARE" > boot3.hex
+	set -- +pb140 "$@"
+elif [ "$MODEL" = 1 ]; then
 	ROM="$REPO/rom/Macintosh Portable (backlit), PowerBook 100 (1991-06-06) [96645F9C].rom"
 	STATUS=${STATUS:-00280000}
 else
 	ROM="$REPO/rom/Macintosh Portable (1989-02) [96CA3846].rom"
 	STATUS=${STATUS:-00200000}
 fi
-od -An -v -tx1 -w1 "$ROM" > boot0.hex
-od -An -v -tx1 -w1 "$REPO"/rom/PMU*.bin > boot2.hex
+if [ -z "${PB030_FIRMWARE:-}" ] && [ "${LINT_ONLY:-0}" != 1 ]; then
+	od -An -v -tx1 -w1 "$ROM" > boot0.hex
+	od -An -v -tx1 -w1 "$REPO"/rom/PMU*.bin > boot2.hex
+fi
 cp "$REPO/rtl/fx68k/microrom.mem" "$REPO/rtl/fx68k/nanorom.mem" .
 
 # EXT_DRIVE=0: build a copy of the top with no external floppy drive, as
@@ -38,7 +50,23 @@ if [ -n "$EXT_DRIVE" ]; then
 fi
 
 R="$REPO/rtl"
-verilator --binary --timing -j 0 -O3 --x-assign fast --x-initial fast \
+CPU_DEFINE=-DSIM_LEGACY_68000
+CPU_FILES=
+if [ -n "${PB030_FIRMWARE:-}" ]; then
+	CPU_DEFINE=-DTG68K_GHDL
+	ghdl -a --std=08 -fsynopsys "$R/tg68k/TG68K_Pack.vhd" "$R/tg68k/TG68K_ALU.vhd" \
+		"$R/tg68k/TG68K_PMMU_030.vhd" "$R/tg68k/TG68KdotC_Kernel.vhd"
+	ghdl synth --std=08 -fsynopsys --latches --out=verilog -gSR_Read=2 -gVBR_Stackframe=2 \
+		-gextAddr_Mode=2 -gMUL_Mode=2 -gDIV_Mode=2 -gBitField=2 -gBarrelShifter=2 \
+		-gMUL_Hardware=1 -gDATA_WIDTH=32 TG68KdotC_Kernel > pb030_kernel.v
+	CPU_FILES=pb030_kernel.v
+fi
+TV_DEFINE=
+if [ "${TV525:-0}" = 1 ]; then TV_DEFINE=-DMAC_TV525; fi
+MODE=--binary
+if [ "${LINT_ONLY:-0}" = 1 ]; then MODE=--lint-only; fi
+verilator "$MODE" --timing -j 2 -O3 --x-assign fast --x-initial fast \
+	-DSIMULATION "$CPU_DEFINE" $TV_DEFINE $CPU_FILES \
 	--noassert -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
 	-Wno-PINMISSING -Wno-MULTIDRIVEN -Wno-UNOPTFLAT -Wno-COMBDLY \
 	-Wno-INITIALDLY -Wno-LATCH -Wno-BLKANDNBLK \
@@ -57,8 +85,14 @@ verilator --binary --timing -j 0 -O3 --x-assign fast --x-initial fast \
 	"$R/addrDecoder.v" "$R/addrController_top.v" \
 	"$R/pmu/m740.sv" "$R/pmu/m50753.sv" "$R/pmu/pmu_glue.sv" \
 	"$R/pb030_firmware.sv" \
+	"$R/tg68k/tg68k.v" "$R/tg68k/se30_cache030.v" "$R/tg68k/se30_pace030.v" \
+	"$R/pb030_cpu.sv" "$R/pb030_bus.sv" "$R/pb030_memory.sv" "$R/pb030_jaws.sv" \
+	"$R/pb030_misc_glu.sv" "$R/pb030_via.sv" "$R/pmu/pb030_pmu.sv" "$R/se30_pram.v" "$R/se30_rtc.v" \
+	"$R/pb030_ddc.sv" "$R/pb030_dfac.sv" "$R/easc.sv" "$R/rate_enable.sv" \
+	"$R/tv525_pipeline.sv" "$R/tv525_timing.sv" "$R/tv525_video.sv" \
 	"$R/dataController_top.sv" "$R/portableVideo.v" "$R/se30_asc.v" \
 	"$TOP"
 
+if [ "$MODE" = --lint-only ]; then exit 0; fi
 ./obj/Vtb +ms="$MS" +status="$STATUS" "$@"
 echo "logs in $WORK: io.log pc.log screen.pbm"

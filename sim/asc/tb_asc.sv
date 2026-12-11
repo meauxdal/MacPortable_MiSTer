@@ -27,6 +27,7 @@ module tb_asc;
 		.selectASC(asc_select), .cpuAddrLow(addr[15:1]),
 		.powerbook100(powerbook100), .portableBacklit(portable_backlit),
 		.selectSWIM(1'b0), .selectVIA(1'b0), .selectSCC(1'b0),
+		.pb030_io(1'b0), .pb030_reset_n(1'b0), .pb030_scsi_dma(1'b0),
 		.interruptSwitch(1'b0),
 		.selectSCSI(1'b0), .selectVRAM(1'b0), .selectPDSID(pds_select), .selectNone(1'b0),
 		.cpuDataIn(data_in), .cpuDataOut(data_out), ._cpuIPL(ipl_n), ._cpuRW(rw),

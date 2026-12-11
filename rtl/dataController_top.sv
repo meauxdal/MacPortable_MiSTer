@@ -49,6 +49,11 @@ module dataController_top(
 	input selectSCC,
 	input selectSWIM,
 	input selectVIA,
+	input pb030_io,
+	input pb030_reset_n,
+	input pb030_scsi_dma,
+	output pb030_scsi_irq,
+	output pb030_scc_irq,
 	input selectOverlayOff,
 	input selectVRAM,
 	input [15:0] vramDataOut,
@@ -151,6 +156,9 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	wire [7:0] sccDataOut;
 	wire [7:0] scsiDataOut;
 	wire scsiIrq;
+	wire storage_reset_n = pb030_io ? pb030_reset_n : _cpuReset;
+	assign pb030_scsi_irq = scsiIrq;
+	assign pb030_scc_irq = !_sccIrq;
 	
 	// ASC (344S0063): db0's SE/30 rtl/se30_asc.v, verbatim. Its data pins are
 	// D8-D15 and its A0 is /UDS, with A1-A11 on A1-A11; a 74AC244 copies
@@ -247,7 +255,7 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	// with whatever the Input Data Register holds, never a hang. An HPS
 	// fetch that outlasts the second is the target's own watchdog's case.
 	wire scsi_drq;
-	wire scsi_a9 = cpuAddrRegHi[0];
+	wire scsi_a9 = pb030_io ? pb030_scsi_dma : cpuAddrRegHi[0];
 	wire scsi_ds = selectSCSI && (!_cpuUDS || !_cpuLDS);
 	reg  scsi_go, scsi_go_q, scsi_irq_q;
 	reg [24:0] scsi_hs_wait;
@@ -283,8 +291,8 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	se30_scsi #(.DISK0_ID(3'd0), .DISK1_ID(3'd1), .CDROM_EN(1), .CD_AUDIO(1),
 	            .CD_CLK_HZ(32'd31_334_400)) scsi (
 		.clk(clk32),
-		.reset_n(_cpuReset),
-		.sys_reset_n(_cpuReset),
+		.reset_n(storage_reset_n),
+		.sys_reset_n(storage_reset_n),
 		.cs(selectSCSI && !scsi_a9),
 		.dack(selectSCSI && scsi_a9 && scsi_go),
 		.rd(scsi_stb && _cpuRW),
@@ -512,7 +520,7 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 		.pclk_en(clk8_en_p),
 		.rtxca(c3mLevel),
 		.rtxcb(c8mLevel),
-		.reset_n(_cpuReset),
+		.reset_n(storage_reset_n),
 		.stb(sccAccess),
 		.rd(_cpuRW),
 		.a1(cpuAddrRegLo[0]),	// A/B: 1 = channel A
