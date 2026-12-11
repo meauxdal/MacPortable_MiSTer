@@ -26,6 +26,7 @@ set_global_assignment -name VERILOG_FILE rtl/addrController_top.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pmu/m740.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pmu/m50753.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pmu/pmu_glue.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_firmware.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/dataController_top.sv
 set_global_assignment -name VERILOG_FILE rtl/portableVideo.v
 set_global_assignment -name VERILOG_FILE rtl/se30_asc.v

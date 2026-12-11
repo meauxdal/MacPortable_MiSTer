@@ -16,6 +16,10 @@ Put these files in `/media/fat/games/MacPortable`:
 
 Both Macintosh Portable LCD revisions use `boot0.rom`. Set **Portable LCD** to **Backlit** for the M5126 and reset to apply it. The setting changes the model ID read by the Portable control panel.
 
+`python scripts/powerbook-firmware.py "path/to/originals" local` verifies original images by SHA-1 and generates the boot files in an existing local directory. Use `--slot 0 --slot 2` for the Portable or `--slot 1 --slot 2` for the PowerBook 100. The tool leaves existing files in place.
+
+The firmware loader reserves `boot3.rom` for the 68030 PowerBooks under development. Its layout is Jaws system ROM (`420DBFF3`), PMU v2, Niagara system ROM (`E33B2724`), PMU v3, with no padding. Each system ROM is 1 MiB and each PMU ROM is 6 KiB. Use `--slot 3 --jaws-only` when preparing a file with only the Jaws pair.
+
 ## Use
 
 The Portable has no power switch: after loading the core, press a key to turn it on. To skip that, set OSD "Power on" to Automatic.

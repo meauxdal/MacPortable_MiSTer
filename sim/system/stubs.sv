@@ -53,9 +53,9 @@ module hps_io #(
 	output            img_readonly,
 
 	output reg        ioctl_download = 0,
-	output reg  [7:0] ioctl_index = 0,
+	output reg [15:0] ioctl_index = 0,
 	output reg        ioctl_wr = 0,
-	output reg [24:0] ioctl_addr = 0,
+	output reg [26:0] ioctl_addr = 0,
 	output reg [15:0] ioctl_dout = 0,
 	input             ioctl_wait,
 
@@ -105,12 +105,12 @@ module hps_io #(
 		S_IDLE: if (delay) delay <= delay - 1'd1;
 		        else begin
 		        	ioctl_download <= 1;
-		        	ioctl_index <= file == 0 ? {model[1:0], 6'd0} : 8'h80;
+				ioctl_index <= file == 0 ? {8'd0, model[1:0], 6'd0} : 16'h0080;
 		        	pos <= 0;
 		        	st <= S_WR;
 		        end
 		S_WR:   begin
-		        	ioctl_addr <= {6'd0, pos};
+				ioctl_addr <= {8'd0, pos};
 		        	if (pos[15:0] == 0)
 		        		$display("[%0t ps] hps_io: file %0d at byte %0d", $time, file, pos);
 		        	ioctl_dout <= {b1, b0};

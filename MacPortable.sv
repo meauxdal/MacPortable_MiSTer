@@ -200,6 +200,9 @@ pll pll
 );
 
 reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
+// Separate from the saved Portable/PB100 choice on bit 19. The 68030
+// model menu is added when its board is connected: 0 = legacy, 1 = PB140.
+reg [2:0] status_pb030_model = 0;
 reg       status_backlit;
 reg       status_floppy_disconnected;
 reg [3:0] status_mem;    // Memory index: ramMB - 1
@@ -219,6 +222,7 @@ always @(posedge clk_sys) begin
 			rst_cnt    <= rst_cnt - 1'd1;
 			status_mem <= status[4:1];
 			status_model <= status[19];
+			status_pb030_model <= status[41:39];
 			status_backlit <= status[30];
 			status_floppy_disconnected <= status[31];
 			status_fast_ram <= status[37];
@@ -327,7 +331,7 @@ end
 wire [24:0] ps2_mouse;
 wire        capslock;
 
-wire [24:0] ioctl_addr;
+wire [26:0] ioctl_addr;
 wire [15:0] ioctl_data;
 
 wire [32:0] TIMESTAMP;
@@ -1202,7 +1206,19 @@ wire  [1:0] slot3_wr_ds   = 2'b11;
 // include ROM download helper
 wire dio_download;
 wire [23:0] dio_addr = ioctl_addr[24:1];
-wire  [7:0] dio_index;
+wire [15:0] dio_index;
+
+wire pb030_loading, pb030_rom_write, pb030_pmu_write, pb030_niagara;
+wire jaws_firmware_ready, niagara_firmware_ready;
+wire [18:0] pb030_rom_word_addr;
+wire [12:0] pb030_pmu_byte_addr;
+pb030_firmware pb030_firmware (
+	.clk(clk_sys), .download(dio_download), .index(dio_index),
+	.write_word(ioctl_write), .byte_addr(ioctl_addr), .loading(pb030_loading),
+	.rom_write(pb030_rom_write), .pmu_write(pb030_pmu_write), .niagara(pb030_niagara),
+	.rom_word_addr(pb030_rom_word_addr), .pmu_byte_addr(pb030_pmu_byte_addr),
+	.jaws_ready(jaws_firmware_ready), .niagara_ready(niagara_firmware_ready)
+);
 
 // word address within the ROM region: slot number, then word offset
 wire [20:0] dio_rom_addr  = {1'b0, dio_index[7:6], dio_addr[17:0]};
@@ -1211,8 +1227,8 @@ wire [20:0] rom_read_addr = {1'b0, romSlot,        memoryAddr[18:1]};
 // PMU firmware (6K) as boot2.rom, ioctl index $80. The download still also
 // lands in SDRAM ROM slot 2, which nothing reads. While it loads, and with
 // no file at all, the PMU keeps the 68000 in reset.
-wire pmu_rom_load = dio_download && dio_index == 8'h80;
-assign pmu_rom_wr = ioctl_write && pmu_rom_load && ioctl_addr[24:13] == 12'd0;
+wire pmu_rom_load = dio_download && dio_index == 16'h0080;
+assign pmu_rom_wr = ioctl_write && pmu_rom_load && ioctl_addr[26:13] == 14'd0;
 always @(posedge clk_sys)
 	pmu_reset <= ~pll_locked || status[0] || buttons[1] || RESET || pmu_rom_load ||
 	             pram_clr_pending || pram_clearing;
@@ -1224,9 +1240,9 @@ reg        dio_write;
 reg        old_cyc = 0;   // module scope, not a static local with an initializer
 
 always @(posedge clk_sys) begin
-	if(ioctl_write) begin
+	if(pb030_rom_write || (ioctl_write && !pb030_loading)) begin
 		dio_data <= {ioctl_data[7:0], ioctl_data[15:8]};
-		dio_a <= dio_rom_addr;
+		dio_a <= pb030_rom_write ? {1'b1, pb030_niagara, pb030_rom_word_addr} : dio_rom_addr;
 		ioctl_wait <= 1;
 	end
 

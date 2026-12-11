@@ -12,7 +12,8 @@
 // Floppy image staging, 8MB.
 `define SDRAM_DISK_BASE    25'h0800000
 
-// Boot ROMs: four 512KB slots, boot0..boot3, slot N at N * 512KB.
+// Legacy boot ROMs have 512 KiB slots. The 1 MiB Jaws ROM starts 2 MiB
+// above this base, after all four legacy slot offsets. Niagara follows it.
 `define SDRAM_ROM_BASE     25'h0C00000
 
 // Byte offsets of each floppy image within the disk region; word = base+off/2.
