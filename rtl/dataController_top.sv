@@ -476,7 +476,7 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 	wire sccAccess = sccSelected && !sccDone && sccRecovery == 0;
 	assign scc_bus_hold = selectSCC && !sccDone && (!_cpuUDS || _cpuLDS);
 	always @(posedge clk32) begin
-		if (!_cpuReset) begin
+		if (!storage_reset_n) begin
 			sccDone <= 0;
 			sccRecovery <= 0;
 		end else begin

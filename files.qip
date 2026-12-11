@@ -48,6 +48,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_ddc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_gsc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_vsc_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_vsc_scanout.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_dfac.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_board.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/easc.sv

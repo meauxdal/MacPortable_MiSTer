@@ -3,7 +3,7 @@
 module pb030_cpu (
     input  wire        clk,
     input  wire        fast_clk,
-    input  wire [1:0]  clock_id,
+    input  wire [1:0]  clock_id,  // 16, 25, 33 or 8 MHz
     input  wire        fpu_present,
     input  wire        reset_n,
     input  wire        halt_n,
@@ -33,6 +33,7 @@ module pb030_cpu (
     (* async_reg = "true" *) reg [1:0] reset_sync = 0, halt_sync = 0;
     (* async_reg = "true" *) reg [2:0] ipl_meta = 7, ipl_sync = 7;
     (* async_reg = "true" *) reg [1:0] peripheral_sync = 0;
+    (* async_reg = "true" *) reg [1:0] clock_meta = 0, clock_sync = 0;
     always @(posedge fast_clk or negedge reset_n) begin
         if (!reset_n) reset_sync <= 0;
         else reset_sync <= {reset_sync[0], 1'b1};
@@ -41,6 +42,8 @@ module pb030_cpu (
         halt_sync <= {halt_sync[0], halt_n};
         ipl_meta <= ipl_n;
         ipl_sync <= ipl_meta;
+        clock_meta <= clock_id;
+        clock_sync <= clock_meta;
     end
     always @(posedge clk) peripheral_sync <= {peripheral_sync[0], core_reset_out};
     assign peripheral_reset_n = peripheral_sync[1];
@@ -49,8 +52,9 @@ module pb030_cpu (
     // CPU clock in units of 100 Hz, with 66 MHz as the accumulator period.
     reg [19:0] phase_count = 0;
     reg phase = 0;
-    wire [20:0] step = clock_id == 2'd0 ? 21'd313344 :
-                       clock_id == 2'd1 ? 21'd500000 : 21'd660000;
+    wire [20:0] step = clock_sync == 2'd0 ? 21'd313344 :
+                       clock_sync == 2'd1 ? 21'd500000 :
+                       clock_sync == 2'd2 ? 21'd660000 : 21'd156672;
     wire [20:0] sum = {1'b0, phase_count} + step;
     wire phase_tick = sum >= 21'd660000;
     wire [20:0] phase_next = phase_tick ? sum - 21'd660000 : sum;

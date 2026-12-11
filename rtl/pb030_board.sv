@@ -7,7 +7,14 @@ module pb030_board (
     input  wire [1:0]  clock_id,
     input  wire [3:0]  ram_mb,
     input  wire        fpu_present,
+    input  wire        active_matrix,
     input  wire        niagara,
+    input  wire [2:0]  monitor,
+    input  wire        vsc_video_clk,
+    input  wire        vsc_vblank_toggle,
+    output wire [82:0] vsc_timing,
+    input  wire [7:0]  vsc_pixel_index,
+    output wire [23:0] vsc_rgb,
     input  wire        reset_n,
     input  wire        auto_power,
     input  wire        pmu_wr,
@@ -67,15 +74,18 @@ module pb030_board (
         else if (auto_power || anykey) power_requested <= 1;
     end
 
-    // The PMU remains running through guest RESET and CPU power cycling.
+    // Idle power cycling resets only the CPU and FPU. A PMU reset also
+    // resets the board and reinstates the ROM overlay for sleep or boot.
+    wire board_reset_n = reset_n && pmu_reset_n;
     reg [7:0] cycle_count = 0;
     always @(posedge clk) begin
-        if (!reset_n) cycle_count <= 0;
+        if (!board_reset_n) cycle_count <= 0;
         else if (power_cycle) cycle_count <= 8'hff;
         else if (cycle_count != 0) cycle_count <= cycle_count - 1'b1;
     end
-    assign cpu_reset_n = reset_n && pmu_reset_n && cycle_count == 0;
-    assign storage_reset_n = cpu_reset_n && peripheral_reset_n;
+    assign cpu_reset_n = board_reset_n && cycle_count == 0;
+    assign storage_reset_n = board_reset_n && peripheral_reset_n;
+    wire [1:0] cpu_clock_id;
 
     pb030_pmu pmu (
         .clk(clk), .reset(!reset_n), .rom_wr(pmu_wr), .rom_addr(pmu_addr), .rom_data(pmu_word),
@@ -92,7 +102,7 @@ module pb030_board (
         .capslock(capslock), .anykey(anykey)
     );
     pb030_cpu cpu (
-        .clk(clk), .fast_clk(cpu_clk), .clock_id(clock_id), .fpu_present(fpu_present),
+        .clk(clk), .fast_clk(cpu_clk), .clock_id(cpu_clock_id), .fpu_present(fpu_present),
         .reset_n(cpu_reset_n), .halt_n(pmu_halt_n),
         .addr(addr), .as_n(as_n), .ds_n(ds_n), .read_cycle(read_cycle), .fc(fc), .size(size),
         .wdata(wdata), .rdata(rdata), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n),
@@ -108,6 +118,9 @@ module pb030_board (
     wire display = target == `PB030_DISPLAY && !ext_vram;
     wire gsc_reg = target == `PB030_GSC_REG;
     wire vsc_reg = target == `PB030_EXT_REG;
+    wire [1:0] vsc_page = addr[31:8] == 24'hfee0e0 ? 2'd1 :
+                          addr[31:8] == 24'hfee000 ? 2'd2 : 2'd0;
+    wire vsc_irq;
     wire via_selected = target == `PB030_VIA && !as_n && !ds_n;
     wire misc_selected = target == `PB030_MISC;
     wire easc_selected = target == `PB030_EASC;
@@ -153,13 +166,14 @@ module pb030_board (
                        storage_active && storage_ready;
 
     pb030_bus bus (
-        .clk(clk), .reset_n(cpu_reset_n), .cpu_phi(phi1), .cpu_addr(addr), .cpu_as_n(as_n),
+        .clk(clk), .reset_n(board_reset_n), .cpu_reset_n(cpu_reset_n),
+        .cpu_phi(phi1), .cpu_addr(addr), .cpu_as_n(as_n),
         .cpu_ds_n(ds_n), .cpu_read(read_cycle), .cpu_fc(fc), .cpu_size(size), .cpu_wdata(wdata),
         .cpu_rdata(rdata), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n), .via_irq(!via_irq_n),
-        .misc_irq(misc_irq), .scc_irq(scc_irq), .fpu_present(1'b0), .ram_mb(ram_mb),
+        .misc_irq(misc_irq || (niagara && vsc_irq)), .scc_irq(scc_irq), .fpu_present(1'b0), .ram_mb(ram_mb),
         .niagara(niagara), .sound_irq(sound_irq),
-        .clock_id(clock_id), .overlay(), .econo_mode(), .ram_refresh_only(), .power_cycle(power_cycle),
-        .clock_control(), .combo_mode(), .target(target), .ext_vram(ext_vram), .device_addr(device_addr),
+        .clock_id(clock_id), .active_matrix(active_matrix), .overlay(), .power_cycle(power_cycle),
+        .cpu_clock_id(cpu_clock_id), .target(target), .ext_vram(ext_vram), .device_addr(device_addr),
         .device_start(device_start), .byte_enable(byte_enable), .register_wdata(register_wdata),
         .device_rdata(device_rdata), .device_done(device_done), .device_error(1'b0)
     );
@@ -192,19 +206,22 @@ module pb030_board (
            {gsc_hs, gsc_vs, gsc_vblank_n, gsc_de, gsc_luma} :
            {ddc_hs, ddc_vs, ddc_vblank_n, ddc_de, {8{ddc_pixel}}};
     pb030_ddc ddc (
-        .clk(clk), .reset_n(cpu_reset_n), .start(device_start && display && !niagara), .read_cycle(read_cycle),
+        .clk(clk), .reset_n(board_reset_n), .start(device_start && display && !niagara), .read_cycle(read_cycle),
         .addr(addr[14:0]), .byte_enable(byte_enable), .wdata(wdata), .rdata(ddc_data), .done(ddc_done),
         .blank(disp_blank), .hsync(ddc_hs), .vsync(ddc_vs), .vblank_n(ddc_vblank_n), .de(ddc_de), .pixel(ddc_pixel)
     );
     pb030_gsc gsc (
-        .clk(clk), .reset_n(cpu_reset_n), .lcd_blank(disp_blank), .vram_start(device_start && display && niagara),
+        .clk(clk), .reset_n(board_reset_n), .lcd_blank(disp_blank), .vram_start(device_start && display && niagara),
         .reg_start(device_start && gsc_reg), .read_cycle(read_cycle), .addr(addr[16:0]),
         .byte_enable(byte_enable), .wdata(wdata), .reg_wdata(register_wdata), .rdata(gsc_data), .vram_done(gsc_done),
         .hsync(gsc_hs), .vsync(gsc_vs), .vblank_n(gsc_vblank_n), .de(gsc_de), .luma(gsc_luma)
     );
     pb030_vsc_regs vsc_regs (
-        .clk(clk), .reset_n(cpu_reset_n), .write_reg(device_start && vsc_reg && !read_cycle),
-        .addr(addr[7:0]), .data_in(register_wdata), .data_out(vsc_read)
+        .clk(clk), .reset_n(board_reset_n), .write_reg(device_start && vsc_reg && !read_cycle),
+        .read_reg(device_start && vsc_reg && read_cycle), .page(vsc_page),
+        .addr(addr[7:0]), .data_in(register_wdata), .data_out(vsc_read), .monitor(monitor),
+        .vblank_toggle(vsc_vblank_toggle), .irq(vsc_irq), .timing(vsc_timing),
+        .video_clk(vsc_video_clk), .pixel_index(vsc_pixel_index), .pixel_rgb(vsc_rgb)
     );
     wire signed [15:0] easc_l, easc_r;
     easc #(.SYS_CLK_HZ(31_334_400)) sound (

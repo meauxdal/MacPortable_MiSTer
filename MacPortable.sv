@@ -31,9 +31,6 @@ module emu
 assign ADC_BUS  = 'Z;
 assign USER_OUT = '1;
 
-`ifndef MAC_TV525
-assign {DDRAM_CLK, DDRAM_BURSTCNT, DDRAM_ADDR, DDRAM_DIN, DDRAM_BE, DDRAM_RD, DDRAM_WE} = 0;
-`endif
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 
 assign LED_USER  = dio_download || flp_busy || |flp_motor;
@@ -46,6 +43,12 @@ assign HDMI_FREEZE = 0;
 assign HDMI_BLACKOUT = 0;
 assign HDMI_BOB_DEINT = 0;
 
+wire [2:0] pb030_monitor;
+wire [82:0] vsc_timing;
+wire [7:0] vsc_pixel_index;
+wire [23:0] vsc_rgb;
+wire vsc_video_clk, vsc_vblank_toggle, vsc_active, vsc_monitor_pending;
+wire [1:0] vsc_portrait;
 wire [3:0] video_options = {status[12:11], status[8:7]};
 `ifdef MAC_TV525
 wire clk_tv525;
@@ -61,14 +64,18 @@ wire [1:0] scale_mode = video_options_sync[3:2];
 wire [1:0] ar = video_options[1:0];
 wire [1:0] scale_mode = video_options[3:2];
 `endif
+wire [11:0] display_arx = !vsc_active ? 12'd8 :
+                          vsc_portrait[1] ? 12'd320 : vsc_portrait[0] ? 12'd64 : 12'd4;
+wire [11:0] display_ary = !vsc_active ? 12'd5 :
+                          vsc_portrait[1] ? 12'd409 : vsc_portrait[0] ? 12'd87 : 12'd3;
 video_freak video_freak
 (
 	.*,
 	.VGA_DE_IN(VGA_DE),
 	.VGA_DE(),
 
-	.ARX((!ar) ? 12'd8 : (ar - 1'd1)),
-	.ARY((!ar) ? 12'd5 : 12'd0),
+	.ARX(ar == 0 ? display_arx : (ar - 1'd1)),
+	.ARY(ar == 0 ? display_ary : 12'd0),
 	.CROP_SIZE(0),
 	.CROP_OFF(0),
 	.SCALE(scale_mode)
@@ -114,6 +121,8 @@ localparam CONF_STR = {
 	"P1-;",
 	`ifdef MAC_TV525
 	"P1OQR,Deflicker,Strong,Mild,Off;",
+	`else
+	"P1H5O[45:43],Niagara monitor (reset),Off,12-inch RGB,13-inch RGB,VGA,SVGA,Portrait,16-inch RGB;",
 	`endif
 	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
@@ -206,12 +215,13 @@ pll pll
 reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
 // Separate from the saved Portable/PB100 choice on bit 19.
 reg [2:0] status_pb030_model = 0;
-wire pb030_enable, pb030_model_enabled, pb030_model_niagara, pb030_model_fpu;
+wire pb030_enable, pb030_model_enabled, pb030_model_niagara, pb030_model_fpu, pb030_model_active_matrix;
 wire [1:0] pb030_model_clock;
 wire [3:0] pb030_model_ram;
 pb030_models pb_models (
 	.model(status_pb030_model), .enabled(pb030_model_enabled), .niagara(pb030_model_niagara),
-	.fpu_present(pb030_model_fpu), .active_matrix(), .clock_id(pb030_model_clock), .ram_mb(pb030_model_ram)
+	.fpu_present(pb030_model_fpu), .active_matrix(pb030_model_active_matrix),
+	.clock_id(pb030_model_clock), .ram_mb(pb030_model_ram)
 );
 assign pb030_enable = pb030_model_enabled;
 reg       status_backlit;
@@ -452,21 +462,32 @@ tv525_pipeline #(.FILTER_ENABLE(1), .SOURCE_WIDTH(640), .SOURCE_HEIGHT(400)) crt
 assign DDRAM_CLK = clk_mem;
 assign CLK_VIDEO = clk_tv525;
 assign CE_PIXEL = 1'b1;
+assign vsc_video_clk = clk_sys;
+assign {vsc_active, vsc_portrait, vsc_vblank_toggle, vsc_pixel_index} = 0;
 assign {VGA_R, VGA_G, VGA_B} = tv_rgb;
 assign VGA_DE = tv_de;
 assign VGA_VS = tv_vs;
 assign VGA_HS = tv_hs;
 assign VGA_F1 = tv_field;
 `else
-assign CLK_VIDEO = clk_sys;
-assign CE_PIXEL  = 1'b1;
+assign DDRAM_CLK = clk_mem;
+assign vsc_video_clk = clk_mem;
+wire vsc_ce, vsc_de, vsc_hs, vsc_vs, vsc_pixel_valid;
+assign CLK_VIDEO = clk_mem;
 
-assign VGA_R  = lcd_luma;
-assign VGA_G  = lcd_luma;
-assign VGA_B  = lcd_luma;
-assign VGA_DE = vid_de;
-assign VGA_VS = vsync;
-assign VGA_HS = hsync;
+// The two clocks are outputs of the same PLL at a fixed 2:1 ratio.
+// Sample on alternate memory-clock edges, producing one CE per LCD pixel.
+reg lcd_ce = 0;
+reg [10:0] lcd_video;
+always @(posedge clk_mem) begin
+	lcd_ce <= !lcd_ce;
+	if (!lcd_ce) lcd_video <= {vid_de, vsync, hsync, lcd_luma};
+end
+
+assign CE_PIXEL = vsc_active ? vsc_ce : lcd_ce;
+assign {VGA_DE, VGA_VS, VGA_HS} = vsc_active ? {vsc_de, vsc_vs, vsc_hs} : lcd_video[10:8];
+assign {VGA_R, VGA_G, VGA_B} = vsc_active ?
+                            (vsc_pixel_valid ? vsc_rgb : 24'd0) : {3{lcd_video[7:0]}};
 assign VGA_F1 = 0;
 `endif
 assign VGA_SL = 0;
@@ -784,6 +805,7 @@ end
 // or loads a PRAM image mounted from the OSD.
 wire osd_pending = (status[19]    != status_model) |
                    (status[41:39] != status_pb030_model) |
+                   vsc_monitor_pending |
                    (status[31]   != status_floppy_disconnected) |
                    (!status[19] && (status[30] != status_backlit)) |
                    (status[4:1]   != status_mem)   |
@@ -791,7 +813,7 @@ wire osd_pending = (status[19]    != status_model) |
                    pram_mount_deferred;
 
 // Bit 4 hides the Portable LCD choice for the PowerBook 100.
-assign status_menumask = {11'd0, status[19], 1'b0, osd_pending, 2'b00};
+assign status_menumask = {10'd0, !(pb030_enable && pb030_model_niagara), status[19], 1'b0, osd_pending, 2'b00};
 			  
 //
 // Serial Ports
@@ -1318,11 +1340,35 @@ wire pb030_slot_req, pb030_slot_read;
 wire [24:0] pb030_slot_addr;
 wire [15:0] pb030_slot_wdata;
 wire [1:0] pb030_slot_bytes;
+wire vsc_slot_request, vsc_slot_done;
+wire [15:0] vsc_slot_rdata;
+`ifdef MAC_TV525
+assign pb030_monitor = 0;
+assign vsc_monitor_pending = 0;
+assign {vsc_slot_request, vsc_slot_done, vsc_slot_rdata} = 0;
+`else
+reg [2:0] vsc_monitor_setting = 0;
+always @(posedge clk_sys) if (!n_reset) vsc_monitor_setting <= status[45:43];
+assign vsc_monitor_pending = pb030_model_niagara && status[45:43] != vsc_monitor_setting;
+assign pb030_monitor = pb030_model_niagara && vsc_monitor_setting <= 6 ? vsc_monitor_setting : 3'd0;
+assign vsc_slot_request = pb030_slot_req && pb030_slot_addr[24:18] == 7'h38;
+pb030_vsc_scanout vsc_scanout (
+	.clk(clk_sys), .mem_clk(clk_mem), .reset_n(pll_locked), .guest_reset_n(pb030_cpu_reset_n),
+	.slot_req(vsc_slot_request), .slot_read(pb030_slot_read), .slot_addr(pb030_slot_addr[17:0]),
+	.slot_wdata(pb030_slot_wdata), .slot_bytes(pb030_slot_bytes), .slot_done(vsc_slot_done),
+	.slot_rdata(vsc_slot_rdata), .timing(vsc_timing), .vblank_toggle(vsc_vblank_toggle),
+	.display_on(vsc_active), .pixel_ce(vsc_ce), .hs(vsc_hs), .vs(vsc_vs), .de(vsc_de),
+	.pixel_valid(vsc_pixel_valid), .portrait(vsc_portrait), .pixel_index(vsc_pixel_index),
+	.ddr_addr(DDRAM_ADDR), .ddr_burst(DDRAM_BURSTCNT), .ddr_din(DDRAM_DIN), .ddr_be(DDRAM_BE),
+	.ddr_rd(DDRAM_RD), .ddr_we(DDRAM_WE), .ddr_busy(DDRAM_BUSY),
+	.ddr_valid(DDRAM_DOUT_READY), .ddr_dout(DDRAM_DOUT)
+);
+`endif
 reg pb030_slot_granted = 0;
 always @(posedge clk_sys) begin
-	if (clk8_en_p) pb030_slot_granted <= pb030_enable && !cpu_mem_slot && pb030_slot_req;
+	if (clk8_en_p) pb030_slot_granted <= pb030_enable && !cpu_mem_slot && pb030_slot_req && !vsc_slot_request;
 end
-wire pb030_slot_done = pb030_slot_granted && clk8_en_p;
+wire pb030_slot_done = vsc_slot_done || (pb030_slot_granted && clk8_en_p);
 
 wire [24:0] sdram_addr = download_cycle ? (`SDRAM_ROM_BASE  + dio_a[20:0])       :
                          pb030_slot_granted ? pb030_slot_addr                  :
@@ -1360,7 +1406,10 @@ wire pb030_pair_ready = pb030_model_niagara ? niagara_firmware_ready : jaws_firm
 pb030_board powerbook (
 	.clk(clk_sys), .cpu_clk(pb030_cpu_clk), .phi1(clk16_en_p),
 	.clock_id(pb030_model_clock), .ram_mb(pb030_model_ram), .fpu_present(pb030_model_fpu),
-	.niagara(pb030_model_niagara),
+	.active_matrix(pb030_model_active_matrix),
+	.niagara(pb030_model_niagara), .monitor(pb030_monitor),
+	.vsc_video_clk(vsc_video_clk), .vsc_vblank_toggle(vsc_vblank_toggle),
+	.vsc_timing(vsc_timing), .vsc_pixel_index(vsc_pixel_index), .vsc_rgb(vsc_rgb),
 	.reset_n(pb030_enable && pb030_cpu_clock_locked && n_reset && pb030_pair_ready && !pb030_loading &&
 	         pb030_pram_ready && !pb030_pram_restart),
 	.auto_power(status[21]), .pmu_wr(pb030_pmu_write), .pmu_write_bank(pb030_niagara),
@@ -1373,7 +1422,7 @@ pb030_board powerbook (
 	.storage_rdata(dataControllerDataOut[15:8]), .storage_ready(pb030_storage_ready),
 	.scsi_irq(pb030_scsi_irq), .scc_irq(pb030_scc_irq),
 	.slot_req(pb030_slot_req), .slot_read(pb030_slot_read), .slot_addr(pb030_slot_addr),
-	.slot_wdata(pb030_slot_wdata), .slot_bytes(pb030_slot_bytes), .slot_done(pb030_slot_done), .slot_rdata(sdram_out),
+	.slot_wdata(pb030_slot_wdata), .slot_bytes(pb030_slot_bytes), .slot_done(pb030_slot_done), .slot_rdata(vsc_slot_done ? vsc_slot_rdata : sdram_out),
 	.pram_we(pb030_pram_we), .pram_write_addr(pb030_pram_wa), .pram_write_data(pb030_pram_wd),
 	.pram_read_addr(pb030_pram_ra), .pram_read_data(pb030_pram_rd), .pram_dirty(pb030_pram_dirty),
 	.hsync(pb030_hs), .vsync(pb030_vs), .vblank_n(pb030_vblank_n), .de(pb030_de), .luma(pb030_luma),

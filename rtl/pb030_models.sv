@@ -13,5 +13,5 @@ module pb030_models (
     assign fpu_present = model == 3'd4 || model == 3'd7;
     assign active_matrix = fpu_present;
     assign clock_id = model <= 3'd1 ? 2'd0 : model <= 3'd5 ? 2'd1 : 2'd2;
-    assign ram_mb = model == 3'd3 || model == 3'd4 || model >= 3'd6 ? 4'd4 : 4'd2;
+    assign ram_mb = model >= 3'd3 ? 4'd4 : 4'd2;
 endmodule
