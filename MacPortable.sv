@@ -838,12 +838,13 @@ end
 
 // Bit set = item unavailable, which is what uppercase D reads as.
 // Bit 2 shows "Changes pending" until reset latches the hardware settings
-// or loads a PRAM image mounted from the OSD.
+// or loads a Portable PRAM image mounted from the OSD. PowerBook PRAM uses
+// its own host slot. Keep the Portable mount state out of its menu mask.
 wire osd_pending = (status[31] != status_floppy_disconnected) |
-                   pram_mount_deferred |
 `ifdef MAC_POWERBOOK_030
                    vsc_monitor_pending | (status[41:39] != status_pb030_model);
 `else
+                   pram_mount_deferred |
                    (status[19] != status_model) |
                    (!status[19] && (status[30] != status_backlit)) |
                    (status[4:1] != status_mem) | (status[37] != status_fast_ram);
