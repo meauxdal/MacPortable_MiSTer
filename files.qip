@@ -1,4 +1,9 @@
-set_global_assignment -name QIP_FILE rtl/fx68k/fx68k.qip
+if {[info exists mac_powerbook_030]} {
+    set_global_assignment -name QIP_FILE rtl/tg68k/tg68k.qip
+    set_global_assignment -name SDC_FILE rtl/pb030_cpu.sdc
+} else {
+    set_global_assignment -name QIP_FILE rtl/fx68k/fx68k.qip
+}
 set_global_assignment -name VERILOG_FILE rtl/sdram.v
 set_global_assignment -name VERILOG_FILE rtl/scsi.v
 set_global_assignment -name VERILOG_FILE rtl/se30_ncr53c80.v
@@ -32,11 +37,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_misc_glu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_via.sv
 set_global_assignment -name VERILOG_FILE rtl/se30_rtc.v
 set_global_assignment -name VERILOG_FILE rtl/se30_pram.v
-set_global_assignment -name QIP_FILE rtl/tg68k/tg68k.qip
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_cpu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_models.sv
 set_global_assignment -name VERILOG_FILE rtl/pll_pb030.v
-set_global_assignment -name SDC_FILE rtl/pb030_cpu.sdc
 set_global_assignment -name VERILOG_FILE rtl/fpu/se30_fpu.v
 set_global_assignment -name VERILOG_FILE rtl/fpu/se30_fpu_apu.v
 set_global_assignment -name VERILOG_FILE rtl/fpu/se30_fpu_cond.v
@@ -45,7 +48,6 @@ set_global_assignment -name SEARCH_PATH rtl/fpu
 set_global_assignment -name SEARCH_PATH rtl/fpu/ucode
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_memory.sv
-set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_ddc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_gsc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_vsc_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_vsc_scanout.sv

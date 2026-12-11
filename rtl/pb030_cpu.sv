@@ -111,7 +111,8 @@ module pb030_cpu (
         end
     end
 
-    tg68k cpu (
+    // Fewer cached translations save logic while retaining the page walker.
+    tg68k #(.ATC_ENTRIES(8)) cpu (
         .clk(fast_clk), .clk_k(1'b0), .phi1(phi1), .phi2(phi2),
         .reset_n(reset_sync[1]), .ecs(), .cpu_addr(core_addr), .cpu_as_n(core_as_n), .cpu_ds_n(core_ds_n),
         .cpu_rw_n(core_read), .cpu_fc(core_fc), .cpu_siz(core_size), .cpu_dout(core_wdata),

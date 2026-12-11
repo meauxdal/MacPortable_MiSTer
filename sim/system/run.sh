@@ -60,12 +60,12 @@ R="$REPO/rtl"
 CPU_DEFINE=-DSIM_LEGACY_68000
 CPU_FILES=
 if [ -n "${PB030_FIRMWARE:-}" ]; then
-	CPU_DEFINE=-DTG68K_GHDL
+	CPU_DEFINE="-DTG68K_GHDL -DMAC_POWERBOOK_030"
 	ghdl -a --std=08 -fsynopsys "$R/tg68k/TG68K_Pack.vhd" "$R/tg68k/TG68K_ALU.vhd" \
 		"$R/tg68k/TG68K_PMMU_030.vhd" "$R/tg68k/TG68KdotC_Kernel.vhd"
 	ghdl synth --std=08 -fsynopsys --latches --out=verilog -gSR_Read=2 -gVBR_Stackframe=2 \
 		-gextAddr_Mode=2 -gMUL_Mode=2 -gDIV_Mode=2 -gBitField=2 -gBarrelShifter=2 \
-		-gMUL_Hardware=1 -gDATA_WIDTH=32 TG68KdotC_Kernel > pb030_kernel.v
+		-gMUL_Hardware=1 -gDATA_WIDTH=32 -gATC_ENTRIES=8 TG68KdotC_Kernel > pb030_kernel.v
 	CPU_FILES=pb030_kernel.v
 fi
 TV_DEFINE=
@@ -98,7 +98,7 @@ verilator "$MODE" --timing -j 2 -O3 --x-assign fast --x-initial fast \
 	"$R/pb030_models.sv" "$R/pll_pb030.v" \
 	"$R/fpu/se30_fpu.v" "$R/fpu/se30_fpu_apu.v" "$R/fpu/se30_fpu_cond.v" "$R/fpu/se30_fpu_unpack.v" \
 	"$R/pb030_misc_glu.sv" "$R/pb030_via.sv" "$R/pmu/pb030_pmu.sv" "$R/se30_pram.v" "$R/se30_rtc.v" \
-	"$R/pb030_ddc.sv" "$R/pb030_gsc.sv" "$R/pb030_dfac.sv" "$R/easc.sv" "$R/rate_enable.sv" \
+	"$R/pb030_gsc.sv" "$R/pb030_dfac.sv" "$R/easc.sv" "$R/rate_enable.sv" \
 	"$R/pb030_vsc_regs.sv" "$R/pb030_vsc_scanout.sv" \
 	"$R/tv525_pipeline.sv" "$R/tv525_timing.sv" "$R/tv525_video.sv" \
 	"$R/dataController_top.sv" "$R/portableVideo.v" "$R/se30_asc.v" \

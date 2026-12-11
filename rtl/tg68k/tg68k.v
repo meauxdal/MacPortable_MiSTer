@@ -119,7 +119,8 @@
 module tg68k #(
   parameter KCLK = 0,                  // 1: the kernel on clk_k (CLOCKING above)
   parameter BURST = 0,                 // 1 (with KCLK): burst fills on CBACK* (BURST FILLS above)
-  parameter XCACHE = 0                 // 1 (with KCLK): the Macintosh IIci's RAM cache card (THE CACHE CARD, below)
+  parameter XCACHE = 0,                // 1 (with KCLK): the Macintosh IIci's RAM cache card (THE CACHE CARD, below)
+  parameter ATC_ENTRIES = 22
 ) (
   input         clk,                   // 2 x C16M
   input         clk_k,                 // KCLK: the CPU clock, clk / 2, rising at the end of each phi1 clk
@@ -219,7 +220,7 @@ module tg68k #(
 `ifndef TG68K_GHDL
   #(
     .SR_Read(2), .VBR_Stackframe(2), .extAddr_Mode(2), .MUL_Mode(2), .DIV_Mode(2),
-    .BitField(2), .BarrelShifter(2), .MUL_Hardware(1), .DATA_WIDTH(32)
+    .BitField(2), .BarrelShifter(2), .MUL_Hardware(1), .DATA_WIDTH(32), .ATC_ENTRIES(ATC_ENTRIES)
   )
 `endif
   kernel (

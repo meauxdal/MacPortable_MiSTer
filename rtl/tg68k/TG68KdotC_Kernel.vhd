@@ -121,8 +121,9 @@ entity TG68KdotC_Kernel is
 		
 		BarrelShifter : integer := 1;		--0=>no,			1=>yes,				2=>switchable with CPU(1)  
 		MUL_Hardware : integer := 1;	--0=>no,			1=>yes,  
-		DATA_WIDTH : integer := 16		--16=>the 68000-shaped bus (two bytes a beat); 32=>the 68030's,
+		DATA_WIDTH : integer := 16;		--16=>the 68000-shaped bus (two bytes a beat); 32=>the 68030's,
 											--   dynamic bus sizing by DSACK (SE30_PLAN.md 1.15)
+		ATC_ENTRIES : integer range 1 to 22 := 22
 		);
 	port(clk						: in std_logic;
 		nReset					: in std_logic;			--low active
@@ -1164,6 +1165,7 @@ BEGIN
 
   -- PMMU (68030) instance (identity translation for now)
   PMMU_030: entity work.TG68K_PMMU_030
+    generic map(ATC_ENTRIES => ATC_ENTRIES)
     port map(
       clk           => clk,
       nreset        => nReset,

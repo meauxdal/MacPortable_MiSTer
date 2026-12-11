@@ -61,6 +61,7 @@ module tb_top;
 	reg  [3:0] c_kind;   // 0 none, 1 VIA, 2 SCC, 3 SCSI, 4 SWIM, 5 ASC,
 	                     // 6 PDS ID, 7 unmapped, 8 IACK
 
+`ifdef MAC_POWERBOOK_030
 	reg pb030_entry = 0;
 	always @(posedge emu.clk_sys) begin
 		if ($test$plusargs("pb030") && emu.powerbook.device_start &&
@@ -73,8 +74,9 @@ module tb_top;
 	final begin
 		if ($test$plusargs("pb030"))
 			$display("68030 PowerBook summary: model=%d pair=%b CPU reset released=%b entered high ROM=%b",
-			         emu.status_pb030_model, emu.pb030_pair_ready, emu.pb030_cpu_reset_n, pb030_entry);
+			         emu.pb030_model, emu.pb030_pair_ready, emu.pb030_cpu_reset_n, pb030_entry);
 	end
+`endif
 
 	function automatic [3:0] kind_of(input [2:0] f);
 		if (f == 3'b111)           kind_of = 4'd8;

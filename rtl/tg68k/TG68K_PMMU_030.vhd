@@ -21,6 +21,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 entity TG68K_PMMU_030 is
+  generic (ATC_ENTRIES : integer range 1 to 22 := 22);
   port(
     clk            : in  std_logic;
     nreset         : in  std_logic;  -- low active
@@ -253,9 +254,8 @@ architecture rtl of TG68K_PMMU_030 is
   signal saved_wacc         : std_logic := '0';
   signal req_prev           : std_logic := '0';
   signal translation_pending : std_logic := '0';
-  -- ATC (Address Translation Cache), 22 entries per MC68030 hardware
+  -- ATC (Address Translation Cache), up to the physical 68030's 22 entries
   -- Uses pseudo-LRU replacement: MRU bit per entry, reset all when full
-  constant ATC_ENTRIES : integer := 22;
   type atc_attr_t is array(0 to ATC_ENTRIES-1) of std_logic_vector(3 downto 0);  -- {U_ACC, CI, M, WP} where U_ACC=NOT(S)=user accessible
   type atc_val_t  is array(0 to ATC_ENTRIES-1) of std_logic;
   type atc_base_t is array(0 to ATC_ENTRIES-1) of std_logic_vector(31 downto 0);
@@ -1543,10 +1543,16 @@ begin
   debug_wstate <= std_logic_vector(to_unsigned(walk_state_t'pos(wstate), 5));
   debug_walk_desc_addr <= desc_addr_reg;
   debug_walk_desc_data <= last_mem_rdat;
-  -- ATC debug: expose buserr and valid flags for all 22 entries
-  gen_atc_debug: for i in 0 to ATC_ENTRIES-1 generate
-    debug_atc_buserr(i) <= atc_buserr(i);
-    debug_atc_valid(i)  <= atc_valid(i);
+  -- Retain the debug interface width in smaller cache configurations.
+  gen_atc_debug: for i in 0 to 21 generate
+    implemented_entry: if i < ATC_ENTRIES generate
+      debug_atc_buserr(i) <= atc_buserr(i);
+      debug_atc_valid(i)  <= atc_valid(i);
+    end generate;
+    absent_entry: if i >= ATC_ENTRIES generate
+      debug_atc_buserr(i) <= '0';
+      debug_atc_valid(i)  <= '0';
+    end generate;
   end generate;
   debug_fault_status <= debug_fault_status_latch;
   debug_saved_addr   <= saved_addr_log;

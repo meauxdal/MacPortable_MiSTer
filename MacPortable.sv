@@ -23,6 +23,12 @@
 `include "rtl/sdram_map.vh"
 `include "rtl/pb030_bus.vh"
 
+`ifdef MAC_POWERBOOK_030
+`ifndef MAC_TV525
+`define MAC_NIAGARA_VIDEO
+`endif
+`endif
+
 module emu
 (
 	`include "sys/emu_ports.vh"
@@ -84,8 +90,12 @@ video_freak video_freak
 `include "build_id.v" 
 localparam CONF_STR = {
 	"MacPortable;UART115200;",
+	`ifdef MAC_POWERBOOK_030
+	"S2,DSKIM*DC*,Floppy;",
+	`else
 	"S2,DSKIM*DC*,Floppy 1;",
 	"S3,DSKIM*DC*,Floppy 2;",
+	`endif
 	// Use a fresh status bit so an old hidden option cannot lock the drive.
 	"O[36],Floppy Write Protect,Off,On;",
 	"-;",
@@ -106,10 +116,13 @@ localparam CONF_STR = {
 	// held the old 68000/68010/68020 choice and are free; a saved config
 	// may still have them set, so a new option there must treat that as
 	// harmless.
+	`ifdef MAC_POWERBOOK_030
+	"O[41:39],Model,Default (140),PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170,PowerBook 160,PowerBook 165,PowerBook 180;",
+	`else
 	"OJ,Model,Portable,PowerBook 100;",
-	"O[41:39],68030 PowerBook,Off,PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170,PowerBook 160,PowerBook 165,PowerBook 180;",
 	"H4OU,Portable LCD,Original,Backlit;",
 	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
+	`endif
 	// The Portable has no power switch: after a PMU reset it waits for a key
 	// press, as the real machine does. Automatic presses one for you.
 	"OL,Power on,Key press,Automatic;",
@@ -121,7 +134,7 @@ localparam CONF_STR = {
 	"P1-;",
 	`ifdef MAC_TV525
 	"P1OQR,Deflicker,Strong,Mild,Off;",
-	`else
+	`elsif MAC_NIAGARA_VIDEO
 	"P1H5O[45:43],Niagara monitor (reset),Off,12-inch RGB,13-inch RGB,VGA,SVGA,Portrait,16-inch RGB;",
 	`endif
 	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
@@ -131,12 +144,15 @@ localparam CONF_STR = {
 	"P2-;",
 	// the PMU's 128 PRAM bytes, kept across core loads (PRAM image block
 	// below);
-	"P2SC6,NVR,PRAM image;",
+	`ifdef MAC_POWERBOOK_030
 	"P2SC8,NVR,68030 PowerBook PRAM image;",
 	"P2R[42],Clear 68030 PowerBook PRAM;",
+	`else
+	"P2SC6,NVR,PRAM image;",
 	// bit 20 has never been used: a momentary option on a bit an old saved
 	// config left set would fire at every core load
 	"P2RK,Clear PRAM and reset;",
+	`endif
 	"P2-;",
 	"P2OI,CD-ROM drive,Enabled,Disabled;",
 	// index 0 = Full: `status` defaults to zero. Independent of the Mac's own
@@ -146,7 +162,9 @@ localparam CONF_STR = {
 	"P2OV,Internal floppy,Connected,Disconnected;",
 	// no RAM wait state (the original Portable's SRAM has one); bit 37, a
 	// fresh bit, since a stale 68010 setting may still be in bit 13
+	`ifndef MAC_POWERBOOK_030
 	"P2O[37],Fast RAM,Off,On;",
+	`endif
 	"P2-;",
 	// Start at the default, cycle through the slow end, then wrap to fastest.
 	"P2O[35:32],Mouse Speed Divisor,8,9,10,11,12,1/4,1/2,3/4,1,2,3,4,5,6,7;",
@@ -156,12 +174,16 @@ localparam CONF_STR = {
 	"P2-;",
 	// the MiSTer UART: the SCC's modem port, or the CPU sampler
 	// (rtl/portable_pc_trace.sv) for finding where a hang spins
+	`ifndef MAC_POWERBOOK_030
 	"P2O[38],Serial port,Modem,CPU trace;",
+	`endif
 	"P2-;",
 	// the programmer's switches on the Portable's left side (bits 28-29,
 	// never used before)
+	`ifndef MAC_POWERBOOK_030
 	"P2RS,Reset switch;",
 	"P2RT,Interrupt switch;",
+	`endif
 	"-;",
 
 	"h2-,Changes pending;",
@@ -215,15 +237,21 @@ pll pll
 reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
 // Separate from the saved Portable/PB100 choice on bit 19.
 reg [2:0] status_pb030_model = 0;
-wire pb030_enable, pb030_model_enabled, pb030_model_niagara, pb030_model_fpu, pb030_model_active_matrix;
+wire pb030_enable, pb030_model_niagara, pb030_model_fpu, pb030_model_active_matrix;
 wire [1:0] pb030_model_clock;
 wire [3:0] pb030_model_ram;
+`ifdef MAC_POWERBOOK_030
+assign pb030_enable = 1'b1;
+wire [2:0] pb030_model = status_pb030_model == 0 ? 3'd1 : status_pb030_model;
+`else
+assign pb030_enable = 1'b0;
+wire [2:0] pb030_model = 3'd0;
+`endif
 pb030_models pb_models (
-	.model(status_pb030_model), .enabled(pb030_model_enabled), .niagara(pb030_model_niagara),
+	.model(pb030_model), .enabled(), .niagara(pb030_model_niagara),
 	.fpu_present(pb030_model_fpu), .active_matrix(pb030_model_active_matrix),
 	.clock_id(pb030_model_clock), .ram_mb(pb030_model_ram)
 );
-assign pb030_enable = pb030_model_enabled;
 reg       status_backlit;
 reg       status_floppy_disconnected;
 reg [3:0] status_mem;    // Memory index: ramMB - 1
@@ -469,7 +497,7 @@ assign VGA_DE = tv_de;
 assign VGA_VS = tv_vs;
 assign VGA_HS = tv_hs;
 assign VGA_F1 = tv_field;
-`else
+`elsif MAC_NIAGARA_VIDEO
 assign DDRAM_CLK = clk_mem;
 assign vsc_video_clk = clk_mem;
 wire vsc_ce, vsc_de, vsc_hs, vsc_vs, vsc_pixel_valid;
@@ -488,6 +516,14 @@ assign CE_PIXEL = vsc_active ? vsc_ce : lcd_ce;
 assign {VGA_DE, VGA_VS, VGA_HS} = vsc_active ? {vsc_de, vsc_vs, vsc_hs} : lcd_video[10:8];
 assign {VGA_R, VGA_G, VGA_B} = vsc_active ?
                             (vsc_pixel_valid ? vsc_rgb : 24'd0) : {3{lcd_video[7:0]}};
+assign VGA_F1 = 0;
+`else
+assign {DDRAM_CLK, DDRAM_BURSTCNT, DDRAM_ADDR, DDRAM_DIN, DDRAM_BE, DDRAM_RD, DDRAM_WE} = 0;
+assign {vsc_video_clk, vsc_active, vsc_portrait, vsc_vblank_toggle, vsc_pixel_index} = 0;
+assign CLK_VIDEO = clk_sys;
+assign CE_PIXEL = 1'b1;
+assign {VGA_R, VGA_G, VGA_B} = {3{lcd_luma}};
+assign {VGA_DE, VGA_VS, VGA_HS} = {vid_de, vsync, hsync};
 assign VGA_F1 = 0;
 `endif
 assign VGA_SL = 0;
@@ -564,7 +600,7 @@ reg  [7:0] pram_rd_lo, pram_rd_hi;
 wire [7:0] pram_host_dout;
 wire       pram_guest_wr;
 wire [7:0] pram_host_addr = pram_ld_we ? pram_ld_addr : {sd_buff_addr[6:0], pram_rd_ph};
-assign     sd_buff_din[VD_PRAM] = {pram_rd_hi, pram_rd_lo};
+assign     sd_buff_din[VD_PRAM] = pb030_enable ? 16'd0 : {pram_rd_hi, pram_rd_lo};
 
 localparam [2:0] P_IDLE = 0, P_LD_RD = 1, P_LD_KICK = 2, P_LD_DAT = 3,
                  P_SV_WR = 4, P_SV_DAT = 5, P_CLR = 6, P_LD_CPY = 7;
@@ -803,14 +839,15 @@ end
 // Bit set = item unavailable, which is what uppercase D reads as.
 // Bit 2 shows "Changes pending" until reset latches the hardware settings
 // or loads a PRAM image mounted from the OSD.
-wire osd_pending = (status[19]    != status_model) |
-                   (status[41:39] != status_pb030_model) |
-                   vsc_monitor_pending |
-                   (status[31]   != status_floppy_disconnected) |
+wire osd_pending = (status[31] != status_floppy_disconnected) |
+                   pram_mount_deferred |
+`ifdef MAC_POWERBOOK_030
+                   vsc_monitor_pending | (status[41:39] != status_pb030_model);
+`else
+                   (status[19] != status_model) |
                    (!status[19] && (status[30] != status_backlit)) |
-                   (status[4:1]   != status_mem)   |
-                   (status[37]    != status_fast_ram) |
-                   pram_mount_deferred;
+                   (status[4:1] != status_mem) | (status[37] != status_fast_ram);
+`endif
 
 // Bit 4 hides the Portable LCD choice for the PowerBook 100.
 assign status_menumask = {10'd0, !(pb030_enable && pb030_model_niagara), status[19], 1'b0, osd_pending, 2'b00};
@@ -839,7 +876,7 @@ assign UART_TXD = floppy_trace_tx;
 // OSD Serial port: the SCC's modem port, or the CPU sampler
 // (rtl/portable_pc_trace.sv)
 wire pc_trace_tx;
-assign UART_TXD = status[38] ? pc_trace_tx : serialOut;
+assign UART_TXD = !pb030_enable && status[38] ? pc_trace_tx : serialOut;
 `endif
 //assign UART_RTS = UART_CTS;
 assign UART_RTS = serialRTS ;
@@ -901,14 +938,18 @@ wire memory_timing_hold;
 
 // peripherals
 wire pixelOut, _vblank, vid_de, hsync, vsync;
-wire legacy_pixel, legacy_vblank_n, legacy_de, legacy_hs, legacy_vs;
+wire mono_pixel, mono_vblank_n, mono_de, mono_hs, mono_vs;
+wire jaws_lcd_select, jaws_lcd_read, jaws_lcd_blank;
+wire [13:0] jaws_lcd_addr;
+wire [15:0] jaws_lcd_wdata;
+wire [1:0] jaws_lcd_bytes;
 wire pb030_vblank_n, pb030_de, pb030_hs, pb030_vs;
 wire [7:0] pb030_luma;
-wire [7:0] lcd_luma = pb030_enable ? pb030_luma : {8{legacy_pixel}};
+wire [7:0] lcd_luma = pb030_enable ? pb030_luma : {8{mono_pixel}};
 assign pixelOut = lcd_luma[7];
 assign {_vblank, vid_de, hsync, vsync} = pb030_enable ?
        {pb030_vblank_n, pb030_de, pb030_hs, pb030_vs} :
-       {legacy_vblank_n, legacy_de, legacy_hs, legacy_vs};
+       {mono_vblank_n, mono_de, mono_hs, mono_vs};
 wire [15:0] vramDataOut;
 wire memoryOverlayOn, selectSCSI, selectSCC, selectSWIM, selectVIA, selectRAM, selectROM, selectOverlayOff;
 wire selectVRAM, selectASC, selectPDSID, selectNone;
@@ -976,6 +1017,13 @@ wire [15:0] floppy_trace_drive;
 wire        floppy_trace_cstin;
 `endif
 
+`ifdef MAC_POWERBOOK_030
+assign {_cpuAS, _cpuRW, _cpuUDS, _cpuLDS, _cpuVMA, _cpuReset_o} = '1;
+assign {E_rising, E_falling, cpuFC, cpuAddr[23:1], cpuDataOut} = 0;
+`ifdef PORTABLE_FLOPPY_TRACE
+assign {floppy_trace_d0, floppy_trace_event} = 0;
+`endif
+`else
 fx68k fx68k (
 	.clk        ( clk_sys ),
 	.extReset   ( !_cpuReset || pb030_enable ),
@@ -1014,17 +1062,20 @@ fx68k fx68k (
 	, .trace_d0(floppy_trace_d0), .trace_disk_event(floppy_trace_event)
 `endif
 );
+`endif
 
 portableVideo lcd (
 	.clk(clk_sys),
-	.selectVRAM(selectVRAM),
-	.cpuAddr(cpuAddr[14:1]),
-	.cpuDataIn(cpuDataOut),
-	._cpuRW(_cpuRW), ._cpuUDS(_cpuUDS), ._cpuLDS(_cpuLDS),
+	.selectVRAM(pb030_enable ? jaws_lcd_select : selectVRAM),
+	.cpuAddr(pb030_enable ? jaws_lcd_addr : cpuAddr[14:1]),
+	.cpuDataIn(pb030_enable ? jaws_lcd_wdata : cpuDataOut),
+	._cpuRW(pb030_enable ? jaws_lcd_read : _cpuRW),
+	._cpuUDS(pb030_enable ? !jaws_lcd_bytes[1] : _cpuUDS),
+	._cpuLDS(pb030_enable ? !jaws_lcd_bytes[0] : _cpuLDS),
 	.cpuDataOut(vramDataOut),
-	.dispBlank(pmu_disp_blank),
-	.hsync(legacy_hs), .vsync(legacy_vs), ._vblank(legacy_vblank_n), .de(legacy_de),
-	.pixelOut(legacy_pixel)
+	.dispBlank(pb030_enable ? jaws_lcd_blank : pmu_disp_blank),
+	.hsync(mono_hs), .vsync(mono_vs), ._vblank(mono_vblank_n), .de(mono_de),
+	.pixelOut(mono_pixel)
 );
 
 addrController_top ac0
@@ -1161,7 +1212,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.pram_guest_wr(pram_guest_wr),
 
 	// video
-	._vblank(legacy_vblank_n),
+	._vblank(mono_vblank_n),
 
 	.memoryOverlayOn(memoryOverlayOn),
 
@@ -1196,11 +1247,17 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 // Block requests use the same slot numbering as sd_lba and sd_buff_din.
 wire [1:0] flp_sd_rd, flp_sd_wr;
 wire pb030_pram_sd_rd, pb030_pram_sd_wr;
-assign sd_rd = {pb030_pram_sd_rd, 1'b0, pram_sd_rd, 1'b0, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
-assign sd_wr = {pb030_pram_sd_wr, 1'b0, pram_sd_wr, 1'b0, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
+assign sd_rd = {pb030_pram_sd_rd, 1'b0, !pb030_enable && pram_sd_rd,
+                1'b0, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
+assign sd_wr = {pb030_pram_sd_wr, 1'b0, !pb030_enable && pram_sd_wr,
+                1'b0, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
 
 // The SWIM, its FDHDs and their image chains, from the SE/30 core.
+`ifdef MAC_POWERBOOK_030
+portable_floppy #(.EXT_DRIVE(0)) flp
+`else
 portable_floppy #(.EXT_DRIVE(1)) flp
+`endif
 (
 	.clk(clk_sys),
 	.c16_en(clk16_en_p),
@@ -1290,7 +1347,7 @@ wire jaws_firmware_ready, niagara_firmware_ready;
 wire [18:0] pb030_rom_word_addr;
 wire [12:0] pb030_pmu_byte_addr;
 pb030_firmware pb030_firmware (
-	.clk(clk_sys), .download(dio_download), .index(dio_index),
+	.clk(clk_sys), .download(pb030_enable && dio_download), .index(dio_index),
 	.write_word(ioctl_write), .byte_addr(ioctl_addr), .loading(pb030_loading),
 	.rom_write(pb030_rom_write), .pmu_write(pb030_pmu_write), .niagara(pb030_niagara),
 	.rom_word_addr(pb030_rom_word_addr), .pmu_byte_addr(pb030_pmu_byte_addr),
@@ -1317,7 +1374,7 @@ reg        dio_write;
 reg        old_cyc = 0;   // module scope, not a static local with an initializer
 
 always @(posedge clk_sys) begin
-	if(pb030_rom_write || (ioctl_write && !pb030_loading)) begin
+	if(pb030_rom_write || (ioctl_write && !pb030_enable)) begin
 		dio_data <= {ioctl_data[7:0], ioctl_data[15:8]};
 		dio_a <= pb030_rom_write ? {1'b1, pb030_niagara, pb030_rom_word_addr} : dio_rom_addr;
 		ioctl_wait <= 1;
@@ -1342,11 +1399,7 @@ wire [15:0] pb030_slot_wdata;
 wire [1:0] pb030_slot_bytes;
 wire vsc_slot_request, vsc_slot_done;
 wire [15:0] vsc_slot_rdata;
-`ifdef MAC_TV525
-assign pb030_monitor = 0;
-assign vsc_monitor_pending = 0;
-assign {vsc_slot_request, vsc_slot_done, vsc_slot_rdata} = 0;
-`else
+`ifdef MAC_NIAGARA_VIDEO
 reg [2:0] vsc_monitor_setting = 0;
 always @(posedge clk_sys) if (!n_reset) vsc_monitor_setting <= status[45:43];
 assign vsc_monitor_pending = pb030_model_niagara && status[45:43] != vsc_monitor_setting;
@@ -1363,6 +1416,10 @@ pb030_vsc_scanout vsc_scanout (
 	.ddr_rd(DDRAM_RD), .ddr_we(DDRAM_WE), .ddr_busy(DDRAM_BUSY),
 	.ddr_valid(DDRAM_DOUT_READY), .ddr_dout(DDRAM_DOUT)
 );
+`else
+assign pb030_monitor = 0;
+assign vsc_monitor_pending = 0;
+assign {vsc_slot_request, vsc_slot_done, vsc_slot_rdata} = 0;
 `endif
 reg pb030_slot_granted = 0;
 always @(posedge clk_sys) begin
@@ -1389,6 +1446,7 @@ wire [15:0] sdram_out;
 
 wire pb030_pram_ready, pb030_pram_restart, pb030_pram_we, pb030_pram_dirty;
 wire [7:0] pb030_pram_wa, pb030_pram_wd, pb030_pram_ra, pb030_pram_rd;
+`ifdef MAC_POWERBOOK_030
 se30_pram #(.BACKSTOP(7_833_600)) pb030_pram (
 	.clk(clk_sys), .reset(!pll_locked), .osd_open(OSD_STATUS), .wipe(status[42]),
 	.img_mounted(img_mounted[VD_PB030_PRAM]), .img_present(img_size != 0),
@@ -1398,8 +1456,12 @@ se30_pram #(.BACKSTOP(7_833_600)) pb030_pram (
 	.h_wdata(pb030_pram_wd), .h_raddr(pb030_pram_ra), .h_rdata(pb030_pram_rd),
 	.pram_wr(pb030_pram_dirty), .ready(pb030_pram_ready), .restart(pb030_pram_restart), .dbg()
 );
+`else
+assign {pb030_pram_sd_rd, pb030_pram_sd_wr, sd_buff_din[VD_PB030_PRAM]} = 0;
+`endif
 
 wire pb030_cpu_clk, pb030_cpu_clock_locked;
+`ifdef MAC_POWERBOOK_030
 pll_pb030 pb030_pll (.refclk(CLK_50M), .outclk(pb030_cpu_clk), .locked(pb030_cpu_clock_locked));
 
 wire pb030_pair_ready = pb030_model_niagara ? niagara_firmware_ready : jaws_firmware_ready;
@@ -1425,9 +1487,21 @@ pb030_board powerbook (
 	.slot_wdata(pb030_slot_wdata), .slot_bytes(pb030_slot_bytes), .slot_done(pb030_slot_done), .slot_rdata(vsc_slot_done ? vsc_slot_rdata : sdram_out),
 	.pram_we(pb030_pram_we), .pram_write_addr(pb030_pram_wa), .pram_write_data(pb030_pram_wd),
 	.pram_read_addr(pb030_pram_ra), .pram_read_data(pb030_pram_rd), .pram_dirty(pb030_pram_dirty),
+	.mono_select(jaws_lcd_select), .mono_addr(jaws_lcd_addr), .mono_wdata(jaws_lcd_wdata),
+	.mono_bytes(jaws_lcd_bytes), .mono_read(jaws_lcd_read), .mono_blank(jaws_lcd_blank),
+	.mono_rdata(vramDataOut), .mono_hs(mono_hs), .mono_vs(mono_vs), .mono_vblank_n(mono_vblank_n),
+	.mono_de(mono_de), .mono_pixel(mono_pixel),
 	.hsync(pb030_hs), .vsync(pb030_vs), .vblank_n(pb030_vblank_n), .de(pb030_de), .luma(pb030_luma),
 	.audio_l(pb030_audio_l), .audio_r(pb030_audio_r)
 );
+`else
+assign {pb030_slot_req, pb030_slot_read, pb030_slot_addr, pb030_slot_wdata, pb030_slot_bytes} = 0;
+assign {vsc_timing, vsc_rgb, pb030_cpu_reset_n, pb030_storage_reset, pb030_capslock} = 0;
+assign {pb030_storage_active, pb030_storage_target, pb030_storage_addr,
+        pb030_storage_read, pb030_storage_wdata, pb030_floppy_head} = 0;
+assign {jaws_lcd_select, jaws_lcd_addr, jaws_lcd_wdata, jaws_lcd_bytes, jaws_lcd_read, jaws_lcd_blank} = 0;
+assign {pb030_vblank_n, pb030_de, pb030_hs, pb030_vs, pb030_luma, pb030_audio_l, pb030_audio_r} = 0;
+`endif
 
 assign SDRAM_CKE = 1;
 
@@ -1459,3 +1533,7 @@ sdram sdram
 );
 
 endmodule
+
+`ifdef MAC_NIAGARA_VIDEO
+`undef MAC_NIAGARA_VIDEO
+`endif

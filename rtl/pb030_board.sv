@@ -51,6 +51,14 @@ module pb030_board (
     input  wire [7:0]  pram_read_addr,
     output wire [7:0]  pram_read_data,
     output wire        pram_dirty,
+    output wire        mono_select,
+    output wire [13:0] mono_addr,
+    output wire [15:0] mono_wdata,
+    output wire [1:0]  mono_bytes,
+    output wire        mono_read,
+    output wire        mono_blank,
+    input  wire [15:0] mono_rdata,
+    input  wire        mono_hs, mono_vs, mono_vblank_n, mono_de, mono_pixel,
     output wire        hsync,
     output wire        vsync,
     output wire        vblank_n,
@@ -124,9 +132,10 @@ module pb030_board (
     wire via_selected = target == `PB030_VIA && !as_n && !ds_n;
     wire misc_selected = target == `PB030_MISC;
     wire easc_selected = target == `PB030_EASC;
-    wire [31:0] memory_data, ddc_data, gsc_data, easc_data;
+    wire [31:0] memory_data, gsc_data, easc_data;
     wire [7:0] via_read, misc_read, vsc_read;
-    wire memory_done, ddc_done, gsc_done;
+    wire memory_done, gsc_done;
+    reg ddc_done;
     assign storage_active = storage_reset_n && !as_n && !ds_n &&
                             (target == `PB030_SCC || target == `PB030_SCSI ||
                              target == `PB030_SCSI_DMA || target == `PB030_SWIM);
@@ -158,7 +167,7 @@ module pb030_board (
     wire [15:0] ext_word = addr[1] ? memory_data[15:0] : memory_data[31:16];
     wire [31:0] device_rdata = ext_vram ? {2{ext_word}} : memory ? memory_data :
                              gsc_reg ? gsc_data : vsc_reg ? {4{vsc_read}} :
-                             display ? (niagara ? gsc_data : ddc_data) :
+                             display ? (niagara ? gsc_data : {2{mono_rdata}}) :
                              via_selected ? {4{via_read}} : misc_selected ? {4{misc_read}} :
                              easc_selected ? {4{easc_read}} : {4{storage_rdata}};
     wire device_done = memory ? memory_done : display ? (niagara ? gsc_done : ddc_done) :
@@ -199,17 +208,19 @@ module pb030_board (
         .pmack_n(pmack_n), .pmreq_n(pmreq_n), .via_data(via_data), .port_b(misc_pb),
         .scsi_irq(scsi_irq), .sound_irq(sound_irq), .irq(misc_irq)
     );
-    wire ddc_hs, ddc_vs, ddc_vblank_n, ddc_de, ddc_pixel;
     wire gsc_hs, gsc_vs, gsc_vblank_n, gsc_de;
     wire [7:0] gsc_luma;
     assign {hsync, vsync, vblank_n, de, luma} = niagara ?
            {gsc_hs, gsc_vs, gsc_vblank_n, gsc_de, gsc_luma} :
-           {ddc_hs, ddc_vs, ddc_vblank_n, ddc_de, {8{ddc_pixel}}};
-    pb030_ddc ddc (
-        .clk(clk), .reset_n(board_reset_n), .start(device_start && display && !niagara), .read_cycle(read_cycle),
-        .addr(addr[14:0]), .byte_enable(byte_enable), .wdata(wdata), .rdata(ddc_data), .done(ddc_done),
-        .blank(disp_blank), .hsync(ddc_hs), .vsync(ddc_vs), .vblank_n(ddc_vblank_n), .de(ddc_de), .pixel(ddc_pixel)
-    );
+           {mono_hs, mono_vs, mono_vblank_n, mono_de, {8{mono_pixel}}};
+    // Jaws exposes the shared 32 KiB LCD RAM on a 16-bit port.
+    assign mono_select = board_reset_n && device_start && display && !niagara;
+    assign mono_addr = addr[14:1];
+    assign mono_wdata = addr[1] ? wdata[15:0] : wdata[31:16];
+    assign mono_bytes = addr[1] ? byte_enable[1:0] : byte_enable[3:2];
+    assign mono_read = read_cycle;
+    assign mono_blank = disp_blank;
+    always @(posedge clk) ddc_done <= mono_select;
     pb030_gsc gsc (
         .clk(clk), .reset_n(board_reset_n), .lcd_blank(disp_blank), .vram_start(device_start && display && niagara),
         .reg_start(device_start && gsc_reg), .read_cycle(read_cycle), .addr(addr[16:0]),
