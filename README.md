@@ -8,7 +8,7 @@ Put these files in `/media/fat/games/MacPortable`:
 
 Build `MacPortable.qpf` or `MacPortable_TV525.qpf` for the Portable and PowerBook 100. Build `MacPowerBook.qpf` or `MacPowerBook_TV525.qpf` for the 68030 models. The TV525 revisions output 480i from the built-in LCD image. Both families use the same firmware directory.
 
-For PowerBook 140 bring-up, open `MacPowerBook140.qpf`. It uses a dedicated MiSTer top, the 2 MiB Jaws configuration, and the internal LCD. The CPU runs at nominal 15.6672 MHz with the guest's Econo mode available. Use the Jaws `boot3.rom` pair described below. The project writes to `output_files_powerbook140`.
+For PowerBook 140 bring-up, open `MacPowerBook140.qpf`. It uses a dedicated MiSTer top, the 2 MiB Jaws configuration, and the internal LCD. The CPU runs at nominal 15.6672 MHz with the guest's Econo mode available. The standalone core identifies itself as `MacPowerBook` and loads the Jaws `boot3.rom` pair from `/media/fat/games/MacPowerBook`. Macintosh disk and CD image handling requires a MiSTer Main build that recognizes the `MacPowerBook` name. The project writes to `output_files_powerbook140`.
 
 | File | ROM | Size | MD5 |
 | --- | --- | --- | --- |

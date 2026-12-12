@@ -9,11 +9,9 @@ module emu (
     `include "sys/emu_ports.vh"
 );
 
-// Main recognizes this name for Mac disk and CD image handling. The
-// Quartus project and RBF have their own PowerBook 140 name.
 `include "build_id.v"
 localparam CONF_STR = {
-    "MacPortable;UART115200;",
+    "MacPowerBook;UART115200;",
     "S2,DSKIM*DC*,Floppy;",
     "O[36],Floppy Write Protect,Off,On;",
     "-;",
@@ -22,16 +20,25 @@ localparam CONF_STR = {
     "SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
     "-;",
     "OL,Power on,Key press,Automatic;",
+    "-;",
+
     "P1,Video;",
+    "P1-;",
     "P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
     "P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+
     "P2,Advanced;",
+    "P2-;",
     "P2SC8,NVR,68030 PowerBook PRAM image;",
     "P2R[42],Clear 68030 PowerBook PRAM;",
+    "P2-;",
     "P2OI,CD-ROM drive,Enabled,Disabled;",
     "P2OFG,CD Volume,Full,3/4,1/2,Off;",
+    "P2-;",
     "P2OV,Internal floppy,Connected,Disconnected;",
+    "P2-;",
     "P2O[35:32],Mouse Speed Divisor,8,9,10,11,12,1/4,1/2,3/4,1,2,3,4,5,6,7;",
+    "P2-;",
     "P2OH,Swap Alt/Win keys,No,Yes;",
     "-;",
     "h2-,Changes pending;",
