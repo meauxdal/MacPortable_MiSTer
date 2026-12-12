@@ -1510,16 +1510,19 @@ se30_pram #(.BACKSTOP(7_833_600)) pb030_pram (
 assign {pb030_pram_sd_rd, pb030_pram_sd_wr, sd_buff_din[VD_PB030_PRAM]} = 0;
 `endif
 
-wire pb030_cpu_clk, pb030_cpu_clock_locked;
+wire pb030_cpu_clk, pb030_kernel_clk, pb030_cpu_clock_locked;
 `ifdef MAC_POWERBOOK_030
-pll_pb030 pb030_pll (.refclk(CLK_50M), .outclk(pb030_cpu_clk), .locked(pb030_cpu_clock_locked));
+pll_pb030 pb030_pll (
+    .refclk(CLK_50M), .outclk(pb030_cpu_clk), .kernel_clk(pb030_kernel_clk),
+    .locked(pb030_cpu_clock_locked)
+);
 
 `ifdef MAC_POWERBOOK_160
-pb030_board #(.WITH_FPU(0)) powerbook (
+pb030_board #(.WITH_FPU(0), .SPLIT_CLOCK(1)) powerbook (
 `else
 pb030_board powerbook (
 `endif
-	.clk(clk_sys), .cpu_clk(pb030_cpu_clk), .phi1(clk16_en_p),
+	.clk(clk_sys), .cpu_clk(pb030_cpu_clk), .kernel_clk(pb030_kernel_clk), .phi1(clk16_en_p),
 	.clock_id(pb030_model_clock), .ram_mb(pb030_model_ram), .fpu_present(pb030_model_fpu),
 	.active_matrix(pb030_model_active_matrix),
 	.niagara(pb030_model_niagara), .monitor(pb030_monitor),

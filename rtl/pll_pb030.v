@@ -4,11 +4,24 @@
 module pll_pb030 (
     input wire refclk,
     output wire outclk,
+    output wire kernel_clk,
     output wire locked
 );
 `ifdef SIMULATION
     reg simulation_clock = 0;
+`ifdef MAC_POWERBOOK_160
+    // Both PLL outputs rise together at 10 ns, then every 40 ns.
+    reg simulation_kernel = 0;
+    always #10000 simulation_clock = !simulation_clock;
+    initial begin
+        #10000 simulation_kernel = 1;
+        forever #20000 simulation_kernel = !simulation_kernel;
+    end
+    assign kernel_clk = simulation_kernel;
+`else
     always #7576 simulation_clock = !simulation_clock;
+    assign kernel_clk = 1'b0;
+`endif
     assign outclk = simulation_clock;
     assign locked = 1'b1;
 `else
@@ -16,10 +29,24 @@ module pll_pb030 (
     altclkctrl #(
         .clock_type("Global Clock"), .number_of_clocks(1), .intended_device_family("Cyclone V")
     ) clk_route (.inclk({3'b000, refclk}), .clkselect(2'b00), .ena(1'b1), .outclk(reference));
+`ifdef MAC_POWERBOOK_160
+    wire [1:0] clocks;
+    assign {kernel_clk, outclk} = clocks;
+`else
+    wire clocks;
+    assign outclk = clocks;
+    assign kernel_clk = 1'b0;
+`endif
     altera_pll #(
         .fractional_vco_multiplier("false"), .reference_clock_frequency("50.0 MHz"),
-        .operation_mode("normal"), .number_of_clocks(1), .output_clock_frequency0("66.000000 MHz"),
+        .operation_mode("normal"),
+`ifdef MAC_POWERBOOK_160
+        .number_of_clocks(2), .output_clock_frequency0("50.000000 MHz"),
+        .output_clock_frequency1("25.000000 MHz"), .phase_shift1("0 ps"), .duty_cycle1(50),
+`else
+        .number_of_clocks(1), .output_clock_frequency0("66.000000 MHz"),
+`endif
         .phase_shift0("0 ps"), .duty_cycle0(50), .pll_type("General"), .pll_subtype("General")
-    ) pll (.refclk(reference), .rst(1'b0), .outclk(outclk), .locked(locked), .fbclk(1'b0), .fboutclk());
+    ) pll (.refclk(reference), .rst(1'b0), .outclk(clocks), .locked(locked), .fbclk(1'b0), .fboutclk());
 `endif
 endmodule

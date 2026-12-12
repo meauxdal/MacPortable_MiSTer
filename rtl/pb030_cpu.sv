@@ -2,10 +2,12 @@
 // baseline clocks the CPU and board from the same 31.3344 MHz output.
 module pb030_cpu #(
     parameter BOARD_CLOCK = 0,
+    parameter SPLIT_CLOCK = 0,
     parameter WITH_FPU = 1
 ) (
     input  wire        clk,
     input  wire        fast_clk,
+    input  wire        kernel_clk,
     input  wire [1:0]  clock_id,  // 16, 25, 33 or 8 MHz
     input  wire        fpu_present,
     input  wire        reset_n,
@@ -51,8 +53,16 @@ module pb030_cpu #(
     always @(posedge clk) peripheral_sync <= {peripheral_sync[0], core_reset_out};
     assign peripheral_reset_n = peripheral_sync[1];
 
-    wire phase_tick;
-    generate
+    wire phi1, phi2, clk_k;
+    wire run_phases = halt_sync[1] || !reset_sync[1];
+    generate if (SPLIT_CLOCK) begin : split
+        pb160_phases phases (
+            .fast_clk(fast_clk), .kernel_clk(kernel_clk), .run(run_phases),
+            .econo(clock_sync == 0), .phi1(phi1), .phi2(phi2), .clk_k(clk_k)
+        );
+    end else begin : single
+        assign clk_k = 1'b0;
+        wire phase_tick;
         if (BOARD_CLOCK) begin : board_rate
             // Each fabric cycle is a CPU half cycle. Econo halves that rate.
             reg divide_by_two = 0;
@@ -69,14 +79,13 @@ module pb030_cpu #(
             wire [20:0] phase_next = phase_tick ? sum - 21'd660000 : sum;
             always @(posedge fast_clk) phase_count <= phase_next[19:0];
         end
-    endgenerate
-    reg phase = 0;
-    wire run_phases = halt_sync[1] || !reset_sync[1];
-    wire phi1 = phase_tick && !phase && run_phases;
-    wire phi2 = phase_tick && phase && run_phases;
-    always @(posedge fast_clk) begin
-        if (phase_tick) phase <= !phase;
-    end
+        reg phase = 0;
+        assign phi1 = phase_tick && !phase && run_phases;
+        assign phi2 = phase_tick && phase && run_phases;
+        always @(posedge fast_clk) begin
+            if (phase_tick) phase <= !phase;
+        end
+    end endgenerate
 
     reg req = 0, reply = 0;
     (* async_reg = "true" *) reg [1:0] req_sync = 0, reply_sync = 0;
@@ -125,8 +134,8 @@ module pb030_cpu #(
     end
 
     // Fewer cached translations save logic while retaining the page walker.
-    tg68k #(.ATC_ENTRIES(8)) cpu (
-        .clk(fast_clk), .clk_k(1'b0), .phi1(phi1), .phi2(phi2),
+    tg68k #(.ATC_ENTRIES(8), .KCLK(SPLIT_CLOCK)) cpu (
+        .clk(fast_clk), .clk_k(clk_k), .phi1(phi1), .phi2(phi2),
         .reset_n(reset_sync[1]), .ecs(), .cpu_addr(core_addr), .cpu_as_n(core_as_n), .cpu_ds_n(core_ds_n),
         .cpu_rw_n(core_read), .cpu_fc(core_fc), .cpu_siz(core_size), .cpu_dout(core_wdata),
         .cpu_din(fpu_cs ? fpu_rdata : result[34:3]),
@@ -161,5 +170,45 @@ module pb030_cpu #(
             assign fpu_ack = 2'b11;
         end
     endgenerate
+`endif
+endmodule
+
+// Standalone 160 only. The PLL's 25 MHz rising edge coincides with phi1.
+// Decide each whole pair one cycle ahead so HALT never strands a half cycle.
+module pb160_phases (
+    input wire fast_clk, kernel_clk, run, econo,
+    output reg phi1 = 0, phi2 = 0,
+    output wire clk_k
+);
+    // Sample midway between PLL edges to identify the upcoming 50 MHz slot.
+    reg before_rise = 0;
+    always @(negedge fast_clk) before_rise <= !kernel_clk;
+
+    // Econo averages 15.6672 MHz, keeping both phases of each enabled pair.
+    reg [13:0] fraction = 0;
+    wire [14:0] sum = {1'b0, fraction} + 15'd9792;
+    wire [14:0] remainder = sum - 15'd15625;
+    reg enable_pair = 0;
+    always @(posedge fast_clk) begin
+        if (before_rise) begin
+            enable_pair <= run && (!econo || sum >= 15'd15625);
+            if (run && econo)
+                fraction <= sum >= 15'd15625 ? remainder[13:0] : sum[13:0];
+        end
+        // Same falling edge of kernel_clk as the clock control block.
+        phi1 <= !before_rise && enable_pair;
+        phi2 <= phi1;
+    end
+
+`ifdef SIMULATION
+    reg gate = 0;
+    always @(negedge kernel_clk) gate <= enable_pair;
+    assign clk_k = kernel_clk && gate;
+`else
+    altclkctrl #(
+        .clock_type("Global Clock"), .number_of_clocks(1),
+        .ena_register_mode("falling edge"), .intended_device_family("Cyclone V")
+    ) kernel_gate (.inclk({3'b000, kernel_clk}), .clkselect(2'b00),
+                   .ena(enable_pair), .outclk(clk_k));
 `endif
 endmodule

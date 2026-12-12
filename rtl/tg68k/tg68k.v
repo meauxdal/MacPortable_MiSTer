@@ -386,7 +386,9 @@ module tg68k #(
   wire        d_wr     = s1_take && k_dwrite && !k_ci && (k_fc != 3'd7);
   // KCLK: the write's update at the next clk_k edge, the kernel still on it
   reg         d_wr_q   = 1'b0;
-  always @(posedge clk) d_wr_q <= d_wr;
+  // A stopped KCLK may leave idle bus ticks between the take and the
+  // cache update. Keep the write pending until the next kernel edge.
+  always @(posedge clk) if (!KCLK || phi1 || phi2) d_wr_q <= d_wr;
   // KCLK: CDIS* at clk_k edges (VIA2 writes it two C16M clocks or more
   // before that cycle's DSACK* reaches the kernel)
   reg         kk_cdis  = 1'b0;
@@ -1063,7 +1065,7 @@ module tg68k #(
   wire  [7:0] px_edges = {1'b0, p_cyc} + 8'd3;                                     // (p_cyc + 2) + 1, at most 130
   wire  [6:0] px_len   = px_edges[7:1] + 7'd1;
   wire  [6:0] px_a     = p_cont ? px_len : px_len - 7'd2;
-  always @(posedge clk) px_addw <= (px_a > 7'd63) ? 6'd63 : px_a[5:0];
+  always @(posedge clk) if (!KCLK || phi1 || phi2) px_addw <= (px_a > 7'd63) ? 6'd63 : px_a[5:0];
   wire        px_s5    = kc_end0 && post;
   wire  [5:0] px_add   = px_addw + {4'd0, (cyc_fc != 3'd6) ? r_mvm : 2'd0};
   wire  [8:0] px_wsum  = {1'b0, pk_wc} + {3'd0, px_add};
@@ -1117,7 +1119,7 @@ module tg68k #(
       p_xcred <= 8'd0; pb_old <= 1'b0;
       p_cyc <= 7'd0; p_cont <= 1'b0; p_last_la <= 30'd0; p_last_ds <= 2'b00; p_last_d <= 1'b0;
     end else begin
-      if (s != 3'd0 && p_cyc != 7'h7F) p_cyc <= p_cyc + 7'd1;
+      if ((!KCLK || phi1 || phi2) && s != 3'd0 && p_cyc != 7'h7F) p_cyc <= p_cyc + 7'd1;
       if (phi1) begin
         if (p_cnt != 9'h1FF) p_cnt <= p_cnt + 9'd1;
         if (k_decode && !p_rel && p_go_rel) begin                         // the release

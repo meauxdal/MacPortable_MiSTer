@@ -2,10 +2,12 @@
 
 module pb030_board #(
     parameter PB140_ONLY = 0,
+    parameter SPLIT_CLOCK = 0,
     parameter WITH_FPU = !PB140_ONLY
 ) (
     input  wire        clk,
     input  wire        cpu_clk,
+    input  wire        kernel_clk,
     input  wire        phi1,
     input  wire [1:0]  clock_id,
     input  wire [3:0]  ram_mb,
@@ -112,8 +114,8 @@ module pb030_board #(
         .ps2_key(ps2_key), .ps2_mouse(ps2_mouse), .mouseDivQuarters(mouse_div),
         .capslock(capslock), .anykey(anykey)
     );
-    pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .WITH_FPU(WITH_FPU)) cpu (
-        .clk(clk), .fast_clk(cpu_clk), .clock_id(cpu_clock_id), .fpu_present(fpu_present),
+    pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .SPLIT_CLOCK(SPLIT_CLOCK), .WITH_FPU(WITH_FPU)) cpu (
+        .clk(clk), .fast_clk(cpu_clk), .kernel_clk(kernel_clk), .clock_id(cpu_clock_id), .fpu_present(fpu_present),
         .reset_n(cpu_reset_n), .halt_n(pmu_halt_n),
         .addr(addr), .as_n(as_n), .ds_n(ds_n), .read_cycle(read_cycle), .fc(fc), .size(size),
         .wdata(wdata), .rdata(rdata), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n),

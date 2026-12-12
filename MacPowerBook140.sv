@@ -360,7 +360,7 @@ sdram sdram (
 );
 
 pb030_board #(.PB140_ONLY(1)) powerbook (
-    .clk(clk_sys), .cpu_clk(clk_sys), .phi1(clk16_en),
+    .clk(clk_sys), .cpu_clk(clk_sys), .kernel_clk(1'b0), .phi1(clk16_en),
     .clock_id(2'd0), .ram_mb(4'd2), .fpu_present(1'b0), .active_matrix(1'b0),
     .niagara(1'b0), .monitor(3'd0), .vsc_video_clk(1'b0), .vsc_vblank_toggle(1'b0),
     .vsc_timing(), .vsc_pixel_index(8'd0), .vsc_rgb(),
