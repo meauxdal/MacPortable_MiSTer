@@ -1,7 +1,8 @@
 `include "rtl/pb030_bus.vh"
 
 module pb030_board #(
-    parameter PB140_ONLY = 0
+    parameter PB140_ONLY = 0,
+    parameter WITH_FPU = !PB140_ONLY
 ) (
     input  wire        clk,
     input  wire        cpu_clk,
@@ -111,7 +112,7 @@ module pb030_board #(
         .ps2_key(ps2_key), .ps2_mouse(ps2_mouse), .mouseDivQuarters(mouse_div),
         .capslock(capslock), .anykey(anykey)
     );
-    pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .WITH_FPU(!PB140_ONLY)) cpu (
+    pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .WITH_FPU(WITH_FPU)) cpu (
         .clk(clk), .fast_clk(cpu_clk), .clock_id(cpu_clock_id), .fpu_present(fpu_present),
         .reset_n(cpu_reset_n), .halt_n(pmu_halt_n),
         .addr(addr), .as_n(as_n), .ds_n(ds_n), .read_cycle(read_cycle), .fc(fc), .size(size),

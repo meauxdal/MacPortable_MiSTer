@@ -89,7 +89,11 @@ video_freak video_freak
 
 `include "build_id.v" 
 localparam CONF_STR = {
+	`ifdef MAC_POWERBOOK_160
+	"MacPowerBook;UART115200;",
+	`else
 	"MacPortable;UART115200;",
+	`endif
 	`ifdef MAC_POWERBOOK_030
 	"S2,DSKIM*DC*,Floppy;",
 	`else
@@ -116,7 +120,9 @@ localparam CONF_STR = {
 	// held the old 68000/68010/68020 choice and are free; a saved config
 	// may still have them set, so a new option there must treat that as
 	// harmless.
-	`ifdef MAC_POWERBOOK_030
+	`ifdef MAC_POWERBOOK_160
+	// The Quartus revision fixes the board model.
+	`elsif MAC_POWERBOOK_030
 	"O[41:39],Model,Default (140),PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170,PowerBook 160,PowerBook 165,PowerBook 180;",
 	`else
 	"OJ,Model,Portable,PowerBook 100;",
@@ -242,7 +248,11 @@ wire [1:0] pb030_model_clock;
 wire [3:0] pb030_model_ram;
 `ifdef MAC_POWERBOOK_030
 assign pb030_enable = 1'b1;
+`ifdef MAC_POWERBOOK_160
+wire [2:0] pb030_model = 3'd5;
+`else
 wire [2:0] pb030_model = status_pb030_model == 0 ? 3'd1 : status_pb030_model;
+`endif
 `else
 assign pb030_enable = 1'b0;
 wire [2:0] pb030_model = 3'd0;
@@ -841,7 +851,9 @@ end
 // or loads a Portable PRAM image mounted from the OSD. PowerBook PRAM uses
 // its own host slot. Keep the Portable mount state out of its menu mask.
 wire osd_pending = (status[31] != status_floppy_disconnected) |
-`ifdef MAC_POWERBOOK_030
+`ifdef MAC_POWERBOOK_160
+                   vsc_monitor_pending;
+`elsif MAC_POWERBOOK_030
                    vsc_monitor_pending | (status[41:39] != status_pb030_model);
 `else
                    pram_mount_deferred |
@@ -1466,7 +1478,11 @@ wire pb030_cpu_clk, pb030_cpu_clock_locked;
 pll_pb030 pb030_pll (.refclk(CLK_50M), .outclk(pb030_cpu_clk), .locked(pb030_cpu_clock_locked));
 
 wire pb030_pair_ready = pb030_model_niagara ? niagara_firmware_ready : jaws_firmware_ready;
+`ifdef MAC_POWERBOOK_160
+pb030_board #(.WITH_FPU(0)) powerbook (
+`else
 pb030_board powerbook (
+`endif
 	.clk(clk_sys), .cpu_clk(pb030_cpu_clk), .phi1(clk16_en_p),
 	.clock_id(pb030_model_clock), .ram_mb(pb030_model_ram), .fpu_present(pb030_model_fpu),
 	.active_matrix(pb030_model_active_matrix),

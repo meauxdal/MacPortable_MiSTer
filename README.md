@@ -10,6 +10,8 @@ Build `MacPortable.qpf` or `MacPortable_TV525.qpf` for the Portable and PowerBoo
 
 For PowerBook 140 bring-up, open `MacPowerBook140.qpf`. It uses a dedicated MiSTer top, the 2 MiB Jaws configuration, and the internal LCD. The CPU runs at nominal 15.6672 MHz with the guest's Econo mode available. The standalone core identifies itself as `MacPowerBook` and loads the Jaws `boot3.rom` pair from `/media/fat/games/MacPowerBook`. Macintosh disk and CD image handling requires a MiSTer Main build that recognizes the `MacPowerBook` name. The project writes to `output_files_powerbook140`.
 
+For PowerBook 160 bring-up, open `MacPowerBook160.qpf`. The project selects the 25 MHz, 4 MiB Niagara model with its grayscale LCD and VSC external video. It uses the same `MacPowerBook` host name and requires a full `boot3.rom` in `/media/fat/games/MacPowerBook`. Start with **Video → Niagara monitor (reset)** set to **Off** for the LCD, then select **VGA** and **Apply and reset** to test external scanout. The project writes to `output_files_powerbook160`. Fit, timing and guest boot still need validation.
+
 | File | ROM | Size | MD5 |
 | --- | --- | --- | --- |
 | `boot0.rom` | Macintosh Portable, ROM `96CA3846` | 256 KB | `29cbf05694b611b9d340dceabc91600a` |
