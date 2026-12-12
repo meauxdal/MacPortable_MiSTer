@@ -185,7 +185,8 @@ module m50753 #(parameter DUAL_ROM = 0)
 	reg  [3:0] ad_control;
 	reg        pwm_enable;
 	reg  [6:0] ad_busy;          // CPU cycles left in a conversion
-	reg  [7:0] pre12_cnt, prex_cnt;
+	// An $FF prescaler divides by 257, so its reload is 256.
+	reg  [8:0] pre12_cnt, prex_cnt;
 	reg  [1:0] div4;
 	reg        int1_d, int2_d;
 
@@ -221,8 +222,8 @@ module m50753 #(parameter DUAL_ROM = 0)
 	// timer prescalers run from the crystal / 16, i.e. CPU cycles / 4,
 	// dividing by prescaler + 2 (MAME recalc_timer)
 	wire tick16  = ce && div4 == 2'd3;
-	wire tick12  = tick16 && pre12_cnt == 8'd0;
-	wire tickx   = tick16 && prex_cnt == 8'd0;
+	wire tick12  = tick16 && pre12_cnt == 9'd0;
+	wire tickx   = tick16 && prex_cnt == 9'd0;
 	wire tmrx_run = !tmrctrl[5] && tmrctrl[3:2] == 2'b00;
 
 	always @(posedge clk) begin
@@ -253,8 +254,8 @@ module m50753 #(parameter DUAL_ROM = 0)
 			// prescalers
 			if (ce) div4 <= div4 + 2'd1;
 			if (tick16) begin
-				pre12_cnt <= (pre12_cnt == 8'd0) ? tmr12pre + 8'd1 : pre12_cnt - 8'd1;
-				prex_cnt  <= (prex_cnt  == 8'd0) ? tmrxpre  + 8'd1 : prex_cnt  - 8'd1;
+				pre12_cnt <= (pre12_cnt == 9'd0) ? {1'b0, tmr12pre} + 9'd1 : pre12_cnt - 9'd1;
+				prex_cnt  <= (prex_cnt  == 9'd0) ? {1'b0, tmrxpre}  + 9'd1 : prex_cnt  - 9'd1;
 			end
 
 			// timers 1 and 2 fire when they count past 1 (MAME: <= 0

@@ -64,12 +64,14 @@ module tb_pb140_pmu;
 
         // Send the first byte of a PMU interrupt-status command. Both
         // edges must make the round trip through the firmware and port B.
-        repeat (156672) @(negedge clk);
-        store(1, 8'h78);
         store(0, 8'h04);
-        wait (via_rdata[1]);
+        repeat (156672) @(negedge clk);
+        if (!via_rdata[1]) $fatal(1, "PMACK must be idle high before the command");
+        store(1, 8'h78);
         store(0, 8'h00);
         wait (!via_rdata[1]);
+        store(0, 8'h04);
+        wait (via_rdata[1]);
         $display("PASS PMU v%0d halt/reset release and request/acknowledge exchange", use_v3 ? 3 : 2);
         $finish;
     end
