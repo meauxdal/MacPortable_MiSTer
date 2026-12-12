@@ -79,7 +79,12 @@ module hps_io #(
 	assign ps2_mouse    = 0;
 
 	// Mac ROM (slot 0 or 1) and PMU firmware (slot 2), as bytes
-	reg [7:0] mac_rom [0:262143];
+`ifdef MAC_POWERBOOK_160
+	localparam ROM_BITS = 20;
+`else
+	localparam ROM_BITS = 18;
+`endif
+	reg [7:0] mac_rom [0:(1<<ROM_BITS)-1];
 	reg [7:0] pmu_rom [0:6143];
 	reg [7:0] paired_rom [0:2109439];
 	integer paired_len;
@@ -88,7 +93,7 @@ module hps_io #(
 	initial begin
 		// default: Power on Automatic (bit 21); override with +status=<hex>
 	if (!$value$plusargs("status=%h", status)) status = 128'h0020_0000;
-		model = status[19];
+		model = ROM_BITS == 20 ? 0 : status[19];
 		if (!$value$plusargs("pb030=%d", paired_len)) paired_len = 0;
 		if (paired_len != 0) $readmemh("boot3.hex", paired_rom, 0, paired_len-1);
 		else begin
@@ -110,10 +115,10 @@ module hps_io #(
 	reg [15:0] delay = 16'd2000;
 	reg  [2:0] hold = 0;
 	wire paired = paired_len != 0;
-	wire [21:0] len = paired ? paired_len[21:0] : file == 0 ? 22'd262144 : 22'd6144;
-	wire  [7:0] b0 = paired ? paired_rom[pos] : file == 0 ? mac_rom[pos[17:0]] : pmu_rom[pos[12:0]];
+	wire [21:0] len = paired ? paired_len[21:0] : file == 0 ? (22'd1 << ROM_BITS) : 22'd6144;
+	wire  [7:0] b0 = paired ? paired_rom[pos] : file == 0 ? mac_rom[pos[ROM_BITS-1:0]] : pmu_rom[pos[12:0]];
 	wire  [7:0] b1 = paired ? paired_rom[pos + 1'd1] :
-		             file == 0 ? mac_rom[pos[17:0] + 1'd1] : pmu_rom[pos[12:0] + 1'd1];
+		             file == 0 ? mac_rom[pos[ROM_BITS-1:0] + 1'd1] : pmu_rom[pos[12:0] + 1'd1];
 
 	always @(posedge clk_sys) begin
 		ioctl_wr <= 0;

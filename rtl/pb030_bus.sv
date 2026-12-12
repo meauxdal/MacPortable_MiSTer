@@ -59,7 +59,9 @@ module pb030_bus (
     // populations of 4-Mbit devices in the first group.
     wire [23:0] ram_limit = {ram_mb, 20'd0};
     wire [23:0] ram_addr = niagara ? cpu_addr[23:0] : {1'b0, cpu_addr[22:0]};
-    wire ram_space = niagara ? low && cpu_addr[23:20] < 14 :
+    // Niagara SizeMem probes $00E00000 and $00E00004 even on a 4 MiB
+    // board. A vacant bank must acknowledge the access without a bus error.
+    wire ram_space = niagara ? low && cpu_addr[23:20] < 15 :
                      cpu_addr[31:26] == 0 && (!low || cpu_addr[23:20] < 8);
     wire shadow = overlay && low && cpu_addr[23:20] == 0;
 

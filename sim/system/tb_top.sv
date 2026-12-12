@@ -63,6 +63,23 @@ module tb_top;
 
 `ifdef MAC_POWERBOOK_030
 	reg pb030_entry = 0;
+	reg [31:0] last_030_fetch = 0;
+	integer transfers = 0;
+	always @(posedge sclk) if (!emu.powerbook.as_n && emu.powerbook.berr)
+		$fwrite(io_f, "%10.3f ms BERR addr=%h read=%b fetch=%h\n",
+		        $realtime / 1e9, emu.powerbook.addr, emu.powerbook.read_cycle, last_030_fetch);
+	always @(posedge sclk) if (emu.powerbook.device_start) begin
+		transfers <= transfers + 1;
+		if (emu.powerbook.read_cycle && emu.powerbook.fc[1:0] == 2)
+			last_030_fetch <= emu.powerbook.addr;
+		if (transfers < 16 || transfers % 8192 == 0)
+			$display("[%0t ps] 030 #%0d addr=%h read=%b", $time, transfers,
+			         emu.powerbook.addr, emu.powerbook.read_cycle);
+	end
+	final $display("030 transfers=%0d fetch=%h addr=%h halt_n=%b blank=%b PMU=%h REQ/ACK=%b%b",
+	               transfers, last_030_fetch, emu.powerbook.addr, emu.powerbook.pmu_halt_n,
+	               emu.powerbook.disp_blank, emu.powerbook.pmu.mcu.addr,
+	               emu.powerbook.pmreq_n, emu.powerbook.pmack_n);
 	always @(posedge emu.clk_sys) begin
 		if ($test$plusargs("pb030") && emu.powerbook.device_start &&
 		    emu.powerbook.addr[31:28] == 4'h4 && !pb030_entry) begin
@@ -165,7 +182,7 @@ module tb_top;
 	reg  [7:0] pwr_chain_d = 8'hFF;
 	wire [7:0] pmu_p0 = emu.dc0.pmu.p0_out & emu.dc0.pmu.p0_dir;
 	reg  [7:0] pmu_p0_d = 8'h00;
-	always @(posedge sclk) begin
+	always @(posedge sclk) if (!$test$plusargs("pb030")) begin
 		pwr_chain_d <= pwr_chain;
 		pmu_p0_d <= pmu_p0;
 		if (pwr_chain != pwr_chain_d)
@@ -238,6 +255,13 @@ module tb_top;
 	// ---- periodic report of the busiest code pages ----
 	always begin
 		#(report_ms * 64'd1_000_000_000);
+`ifdef MAC_POWERBOOK_030
+		$fwrite(pc_f, "%8.1f ms reset_n=%b transfers=%0d fetch=%h addr=%h blank=%b\n",
+		        $realtime / 1e9, emu.pb030_cpu_reset_n, transfers, last_030_fetch,
+		        emu.powerbook.addr, emu.powerbook.disp_blank);
+		$fflush(pc_f);
+		$fflush(io_f);
+`else
 		begin
 			int best [3];
 			int best_n [3];
@@ -265,6 +289,7 @@ module tb_top;
 			page_hits.delete();
 			fetches = 0;
 		end
+`endif
 	end
 
 	// ---- end of run ----
@@ -278,7 +303,7 @@ module tb_top;
 	initial void'($value$plusargs("screen_ms=%d", screen_ms));
 	always begin
 		#(64'd1_000_000_000);
-		if (screen_ms > 0 && int'($realtime / 1e9) % screen_ms == 0)
+		if (!$test$plusargs("pb030") && screen_ms > 0 && int'($realtime / 1e9) % screen_ms == 0)
 			dump_screen($sformatf("screen_%0d.pbm", int'($realtime / 1e9)));
 	end
 
@@ -296,6 +321,7 @@ module tb_top;
 	endtask
 
 	task automatic finish_run();
+`ifndef MAC_POWERBOOK_030
 		$display("[%0t ps] end of run; last PC fetch %06h", $time, last_pc);
 		$write("last jump targets, oldest first:");
 		for (int i = 0; i < 48; i++) begin
@@ -304,6 +330,7 @@ module tb_top;
 		end
 		$write("\n");
 		dump_screen("screen.pbm");
+`endif
 		if (repeat_n) $fwrite(io_f, "    ... x%0d\n", repeat_n + 1);
 		$fclose(io_f);
 		$fclose(pc_f);
