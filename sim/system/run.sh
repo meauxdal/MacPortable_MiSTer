@@ -73,7 +73,7 @@ if [ "${TV525:-0}" = 1 ]; then TV_DEFINE=-DMAC_TV525; fi
 MODE=--binary
 if [ "${LINT_ONLY:-0}" = 1 ]; then MODE=--lint-only; fi
 verilator "$MODE" --timing -j 2 -O3 --x-assign fast --x-initial fast \
-	-DSIMULATION "$CPU_DEFINE" $TV_DEFINE $CPU_FILES \
+	-DSIMULATION $CPU_DEFINE $TV_DEFINE $CPU_FILES \
 	--noassert -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
 	-Wno-PINMISSING -Wno-MULTIDRIVEN -Wno-UNOPTFLAT -Wno-COMBDLY \
 	-Wno-INITIALDLY -Wno-LATCH -Wno-BLKANDNBLK \

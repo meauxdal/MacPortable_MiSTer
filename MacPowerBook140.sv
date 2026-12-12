@@ -11,7 +11,7 @@ module emu (
 
 `include "build_id.v"
 localparam CONF_STR = {
-    "MacPowerBook;UART115200;",
+    "MacPowerBook140;UART115200;",
     "S2,DSKIM*DC*,Floppy;",
     "O[36],Floppy Write Protect,Off,On;",
     "-;",
@@ -41,6 +41,8 @@ localparam CONF_STR = {
     "P2-;",
     "P2OH,Swap Alt/Win keys,No,Yes;",
     "-;",
+    "H6-,Check boot0.rom;",
+    "H7-,Check boot2.rom;",
     "h2-,Changes pending;",
     "R0,Apply and reset;",
     "v,1;V,v", `BUILD_DATE
@@ -76,7 +78,8 @@ wire [10:0] ps2_key;
 wire [24:0] ps2_mouse;
 wire capslock;
 reg floppy_disconnected = 0;
-wire [15:0] status_menumask = {13'd0, status[31] != floppy_disconnected, 2'd0};
+wire system_ready, pmu_ready;
+wire [15:0] status_menumask = {8'd0, pmu_ready, system_ready, 3'd0, status[31] != floppy_disconnected, 2'd0};
 
 // Slots 0/1 are SCSI disks, 2 is the floppy, 4 is CD-ROM and 8 is RTC PRAM.
 // Slot 7 stays empty because Main uses bit 7 of the mount notice for read-only.
@@ -176,15 +179,13 @@ always @(posedge clk_sys) begin
     end
 end
 
-wire firmware_loading, firmware_ready, rom_write, pmu_write, niagara_word;
-wire [18:0] rom_word_addr;
-wire [12:0] pmu_byte_addr;
-pb030_firmware firmware (
-    .clk(clk_sys), .download(ioctl_download), .index(ioctl_index),
+wire firmware_loading, rom_write, pmu_write;
+wire firmware_ready = system_ready && pmu_ready;
+mac_raw_firmware firmware (
+    .clk(clk_sys), .download(ioctl_download), .index(ioctl_index), .pb100(1'b0),
     .write_word(ioctl_write), .byte_addr(ioctl_addr), .loading(firmware_loading),
-    .rom_write(rom_write), .pmu_write(pmu_write), .niagara(niagara_word),
-    .rom_word_addr(rom_word_addr), .pmu_byte_addr(pmu_byte_addr),
-    .jaws_ready(firmware_ready), .niagara_ready()
+    .rom_write(rom_write), .pmu_write(pmu_write),
+    .system_ready(system_ready), .pmu_ready(pmu_ready)
 );
 
 wire pram_ready, pram_restart, pram_we, pram_dirty;
@@ -320,8 +321,8 @@ reg [18:0] download_addr;
 reg [15:0] download_data;
 reg download_write = 0, previous_download_slot = 0;
 always @(posedge clk_sys) begin
-    if (rom_write && !niagara_word) begin
-        download_addr <= rom_word_addr;
+    if (rom_write) begin
+        download_addr <= ioctl_addr[19:1];
         download_data <= {ioctl_data[7:0], ioctl_data[15:8]};
         ioctl_wait <= 1;
     end
@@ -364,8 +365,8 @@ pb030_board #(.PB140_ONLY(1)) powerbook (
     .niagara(1'b0), .monitor(3'd0), .vsc_video_clk(1'b0), .vsc_vblank_toggle(1'b0),
     .vsc_timing(), .vsc_pixel_index(8'd0), .vsc_rgb(),
     .reset_n(reset_n && pll_locked && firmware_ready && !firmware_loading && pram_ready && !pram_restart),
-    .auto_power(status[21]), .pmu_wr(pmu_write && !niagara_word), .pmu_write_bank(1'b0),
-    .pmu_addr(pmu_byte_addr), .pmu_word(ioctl_data), .timestamp(TIMESTAMP),
+    .auto_power(status[21]), .pmu_wr(pmu_write), .pmu_write_bank(1'b0),
+    .pmu_addr(ioctl_addr[12:0]), .pmu_word(ioctl_data), .timestamp(TIMESTAMP),
     .ps2_key(ps2_key_mac), .ps2_mouse(ps2_mouse), .mouse_div(mouse_div),
     .capslock(capslock), .cpu_reset_n(), .storage_reset_n(storage_reset_n),
     .floppy_head(floppy_head), .storage_active(storage_active), .storage_target(storage_target),

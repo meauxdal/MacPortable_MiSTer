@@ -90,7 +90,7 @@ video_freak video_freak
 `include "build_id.v" 
 localparam CONF_STR = {
 	`ifdef MAC_POWERBOOK_160
-	"MacPowerBook;UART115200;",
+	"MacPowerBook160;UART115200;",
 	`else
 	"MacPortable;UART115200;",
 	`endif
@@ -192,6 +192,15 @@ localparam CONF_STR = {
 	`endif
 	"-;",
 
+	`ifdef MAC_POWERBOOK_160
+	"H6-,Check boot0.rom;",
+	"H7-,Check boot2.rom;",
+	`elsif MAC_POWERBOOK_030
+	"H6-,Check boot3.rom;",
+	`else
+	"H6-,Check selected system ROM;",
+	"H7-,Check boot2.rom;",
+	`endif
 	"h2-,Changes pending;",
 	"R0,Apply and reset;",
 
@@ -240,7 +249,7 @@ pll pll
 	.locked(pll_locked)
 );
 
-reg       status_model;  // 0 = v1 ROM, 1 = v2 ROM
+reg       status_model = 0;  // 0 = v1 ROM, 1 = v2 ROM
 // Separate from the saved Portable/PB100 choice on bit 19.
 reg [2:0] status_pb030_model = 0;
 wire pb030_enable, pb030_model_niagara, pb030_model_fpu, pb030_model_active_matrix;
@@ -267,21 +276,24 @@ reg       status_floppy_disconnected;
 reg [3:0] status_mem;    // Memory index: ramMB - 1
 reg       status_fast_ram;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
+wire system_ready, pmu_ready;
+wire firmware_ready = system_ready && pmu_ready;
 reg       n_reset = 0;
 always @(posedge clk_sys) begin
 	reg [15:0] rst_cnt;
 
 	if (clk8_en_p) begin
+		// Sample the requested ROM even while missing firmware holds reset.
+		if (!n_reset) status_model <= status[19];
 		// various sources can reset the mac
 		if(~pll_locked || status[0] || buttons[1] || RESET ||
-		   (!pb030_enable && (~_cpuReset_o || pram_hold))) begin
+		   (!pb030_enable && (~_cpuReset_o || pram_hold || !firmware_ready))) begin
 			rst_cnt <= '1;
 			n_reset <= 0;
 		end
 		else if(rst_cnt) begin
 			rst_cnt    <= rst_cnt - 1'd1;
 			status_mem <= status[4:1];
-			status_model <= status[19];
 			status_pb030_model <= status[41:39];
 			status_backlit <= status[30];
 			status_floppy_disconnected <= status[31];
@@ -863,7 +875,7 @@ wire osd_pending = (status[31] != status_floppy_disconnected) |
 `endif
 
 // Bit 4 hides the Portable LCD choice for the PowerBook 100.
-assign status_menumask = {10'd0, !(pb030_enable && pb030_model_niagara), status[19], 1'b0, osd_pending, 2'b00};
+assign status_menumask = {8'd0, pmu_ready, system_ready, !(pb030_enable && pb030_model_niagara), status[19], 1'b0, osd_pending, 2'b00};
 			  
 //
 // Serial Ports
@@ -1355,29 +1367,54 @@ wire dio_download;
 wire [23:0] dio_addr = ioctl_addr[24:1];
 wire [15:0] dio_index;
 
-wire pb030_loading, pb030_rom_write, pb030_pmu_write, pb030_niagara;
-wire jaws_firmware_ready, niagara_firmware_ready;
+wire firmware_loading, pb030_rom_write, pb030_pmu_write, pb030_niagara;
 wire [18:0] pb030_rom_word_addr;
 wire [12:0] pb030_pmu_byte_addr;
+wire portable_rom_write;
+`ifdef MAC_POWERBOOK_160
+assign portable_rom_write = 0;
+assign pmu_rom_wr = 0;
+assign pb030_niagara = 1;
+assign pb030_rom_word_addr = ioctl_addr[19:1];
+assign pb030_pmu_byte_addr = ioctl_addr[12:0];
+mac_raw_firmware firmware (
+	.clk(clk_sys), .download(dio_download), .index(dio_index), .pb100(1'b0),
+	.write_word(ioctl_write), .byte_addr(ioctl_addr), .loading(firmware_loading),
+	.rom_write(pb030_rom_write), .pmu_write(pb030_pmu_write),
+	.system_ready(system_ready), .pmu_ready(pmu_ready)
+);
+`elsif MAC_POWERBOOK_030
+assign portable_rom_write = 0;
+assign pmu_rom_wr = 0;
+wire jaws_firmware_ready, niagara_firmware_ready;
 pb030_firmware pb030_firmware (
 	.clk(clk_sys), .download(pb030_enable && dio_download), .index(dio_index),
-	.write_word(ioctl_write), .byte_addr(ioctl_addr), .loading(pb030_loading),
+	.write_word(ioctl_write), .byte_addr(ioctl_addr), .loading(firmware_loading),
 	.rom_write(pb030_rom_write), .pmu_write(pb030_pmu_write), .niagara(pb030_niagara),
 	.rom_word_addr(pb030_rom_word_addr), .pmu_byte_addr(pb030_pmu_byte_addr),
 	.jaws_ready(jaws_firmware_ready), .niagara_ready(niagara_firmware_ready)
 );
 
+assign system_ready = pb030_model_niagara ? niagara_firmware_ready : jaws_firmware_ready;
+assign pmu_ready = system_ready;
+`else
+assign pb030_rom_write = 0;
+assign pb030_niagara = 0;
+assign pb030_rom_word_addr = 0;
+mac_raw_firmware #(.PORTABLE(1)) firmware (
+	.clk(clk_sys), .download(dio_download), .index(dio_index), .pb100(status_model),
+	.write_word(ioctl_write), .byte_addr(ioctl_addr), .loading(firmware_loading),
+	.rom_write(portable_rom_write), .pmu_write(pmu_rom_wr),
+	.system_ready(system_ready), .pmu_ready(pmu_ready)
+);
+`endif
+
 // word address within the ROM region: slot number, then word offset
 wire [20:0] dio_rom_addr  = {1'b0, dio_index[7:6], dio_addr[17:0]};
 wire [20:0] rom_read_addr = {1'b0, romSlot,        memoryAddr[18:1]};
 
-// PMU firmware (6K) as boot2.rom, ioctl index $80. The download still also
-// lands in SDRAM ROM slot 2, which nothing reads. While it loads, and with
-// no file at all, the PMU keeps the 68000 in reset.
-wire pmu_rom_load = dio_download && dio_index == 16'h0080;
-assign pmu_rom_wr = ioctl_write && pmu_rom_load && ioctl_addr[26:13] == 14'd0;
 always @(posedge clk_sys)
-	pmu_reset <= ~pll_locked || status[0] || buttons[1] || RESET || pmu_rom_load ||
+	pmu_reset <= ~pll_locked || status[0] || buttons[1] || RESET || !firmware_ready ||
 	             pram_clr_pending || pram_clearing;
 
 // ROM slots are 512KB apart in the ROM region (rtl/sdram_map.vh)
@@ -1387,7 +1424,7 @@ reg        dio_write;
 reg        old_cyc = 0;   // module scope, not a static local with an initializer
 
 always @(posedge clk_sys) begin
-	if(pb030_rom_write || (ioctl_write && !pb030_enable)) begin
+	if(pb030_rom_write || portable_rom_write) begin
 		dio_data <= {ioctl_data[7:0], ioctl_data[15:8]};
 		dio_a <= pb030_rom_write ? {1'b1, pb030_niagara, pb030_rom_word_addr} : dio_rom_addr;
 		ioctl_wait <= 1;
@@ -1400,7 +1437,7 @@ end
 
 
 // sdram used for ram/rom maps directly into 68k address space
-wire download_cycle = dio_download && dioBusControl;
+wire download_cycle = firmware_loading && dioBusControl;
 
 ////////////////////////// SDRAM /////////////////////////////////
 
@@ -1477,7 +1514,6 @@ wire pb030_cpu_clk, pb030_cpu_clock_locked;
 `ifdef MAC_POWERBOOK_030
 pll_pb030 pb030_pll (.refclk(CLK_50M), .outclk(pb030_cpu_clk), .locked(pb030_cpu_clock_locked));
 
-wire pb030_pair_ready = pb030_model_niagara ? niagara_firmware_ready : jaws_firmware_ready;
 `ifdef MAC_POWERBOOK_160
 pb030_board #(.WITH_FPU(0)) powerbook (
 `else
@@ -1489,7 +1525,7 @@ pb030_board powerbook (
 	.niagara(pb030_model_niagara), .monitor(pb030_monitor),
 	.vsc_video_clk(vsc_video_clk), .vsc_vblank_toggle(vsc_vblank_toggle),
 	.vsc_timing(vsc_timing), .vsc_pixel_index(vsc_pixel_index), .vsc_rgb(vsc_rgb),
-	.reset_n(pb030_enable && pb030_cpu_clock_locked && n_reset && pb030_pair_ready && !pb030_loading &&
+	.reset_n(pb030_enable && pb030_cpu_clock_locked && n_reset && firmware_ready && !firmware_loading &&
 	         pb030_pram_ready && !pb030_pram_restart),
 	.auto_power(status[21]), .pmu_wr(pb030_pmu_write), .pmu_write_bank(pb030_niagara),
 	.pmu_addr(pb030_pmu_byte_addr), .pmu_word(ioctl_data), .timestamp(TIMESTAMP),

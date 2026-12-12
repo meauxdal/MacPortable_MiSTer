@@ -4,29 +4,33 @@ A work-in-progress core for the Apple Macintosh Portable (1989), its backlit rev
 
 ## ROMs
 
-Put these files in `/media/fat/games/MacPortable`:
+Each core looks in its own directory under `/media/fat/games`. Install all seven raw images once to switch between the machines without replacing files. For a single machine, install its system ROM and matching PMU firmware. Use a Main build with Macintosh media support for the `MacPowerBook` prefix.
 
-Build `MacPortable.qpf` or `MacPortable_TV525.qpf` for the Portable and PowerBook 100. Build `MacPowerBook.qpf` or `MacPowerBook_TV525.qpf` for the 68030 models. The TV525 revisions output 480i from the built-in LCD image. Both families use the same firmware directory.
+| Directory | File | Machine or firmware | Size | SHA-1 |
+|---|---|---|---:|---|
+| MacPortable | boot0.rom | Portable M5120 and M5126 (96CA3846) | 256 KiB | `79b468b33fc53f11e87e2e4b195aac981bf0c0a6` |
+| MacPortable | boot1.rom | PowerBook 100 (96645F9C) | 256 KiB | `7f3acf40b1f63612de2314a2e9fcfeafca0711fc` |
+| MacPortable | boot2.rom | PMU v1 for either system | 6 KiB | `29d2fca7426c31f2b9334832ed3d257974a61bb1` |
+| MacPowerBook140 | boot0.rom | Jaws (420DBFF3) | 1 MiB | `7a8ee468d16e64f2ad10cb8d1a45e6f07cc9e212` |
+| MacPowerBook140 | boot2.rom | PMU v2 | 6 KiB | `7c096324763cfc8d2024893b3e8493b7729b3a92` |
+| MacPowerBook160 | boot0.rom | Niagara (E33B2724) | 1 MiB | `c0510682ae6d973652d7e17f3c3b27629c47afac` |
+| MacPowerBook160 | boot2.rom | PMU v3 | 6 KiB | `fc312cbfd407c6f0248c6463910e41ad6b5b0daa` |
 
-For PowerBook 140 bring-up, open `MacPowerBook140.qpf`. It uses a dedicated MiSTer top, the 2 MiB Jaws configuration, and the internal LCD. The CPU runs at nominal 15.6672 MHz with the guest's Econo mode available. The standalone core identifies itself as `MacPowerBook` and loads the Jaws `boot3.rom` pair from `/media/fat/games/MacPowerBook`. Macintosh disk and CD image handling requires a MiSTer Main build that recognizes the `MacPowerBook` name. The project writes to `output_files_powerbook140`.
+Run `python scripts/powerbook-firmware.py "path/to/originals" local --install all` with an existing staging directory named `local`. The tool checks sizes and SHA-1s before writing, creates the three directories and refuses to overwrite files. Replace `all` with one directory name to stage just that family. For a partial Portable installation, use an existing `MacPortable` output directory and `--slot 0 --slot 2` for Portable or `--slot 1 --slot 2` for PB100.
 
-For PowerBook 160 bring-up, open `MacPowerBook160.qpf`. The project selects the 25 MHz, 4 MiB Niagara model with its grayscale LCD and VSC external video. It uses the same `MacPowerBook` host name and requires a full `boot3.rom` in `/media/fat/games/MacPowerBook`. Start with **Video → Niagara monitor (reset)** set to **Off** for the LCD, then select **VGA** and **Apply and reset** to test external scanout. The project writes to `output_files_powerbook160`. Fit, timing and guest boot still need validation.
+The OSD shows **Check** messages when a required transfer is missing or malformed. The FPGA checks word addresses and lengths. Use the tool to verify contents, since a wrong ROM of the correct size can still load. The files under `releases/boot*.rom` do not match the Portable images above. Both standalone 030 cores ignore slots 1 and 3. Niagara slot 1 is reserved for future 165c/180c video firmware.
 
-| File | ROM | Size | MD5 |
-| --- | --- | --- | --- |
-| `boot0.rom` | Macintosh Portable, ROM `96CA3846` | 256 KB | `29cbf05694b611b9d340dceabc91600a` |
-| `boot1.rom` | PowerBook 100, ROM `96645F9C` | 256 KB | `dd390f7c86a730caac46fd522f8b2665` |
-| `boot2.rom` | Power Manager (PMU) firmware, Portable / PowerBook 100 | 6 KB | `984fdc07ffdeeddd444ac3e8560835a3` |
+## Build targets
 
-The Portable/PowerBook 100 RBF needs `boot2.rom` and the system ROM for the selected model. Portable uses `boot0.rom` and PowerBook 100 uses `boot1.rom`.
+- `MacPortable.qpf` and `MacPortable_TV525.qpf` support Portable and PB100. For M5126 set **Portable LCD** to **Backlit** and reset. TV525 outputs 480i from the LCD image.
+- `MacPowerBook140.qpf` targets the 2 MiB Jaws board with the internal LCD, nominal 15.6672 MHz CPU and guest Econo mode. Output goes to `output_files_powerbook140`.
+- `MacPowerBook160.qpf` targets the 25 MHz, 4 MiB Niagara board. Start with **Video → Niagara monitor (reset)** set to **Off** for the LCD, then select **VGA** and **Apply and reset** for external scanout. Output goes to `output_files_powerbook160`. Timing closure remains open.
 
-Both Macintosh Portable LCD revisions use `boot0.rom`. Set **Portable LCD** to **Backlit** for the M5126 and reset to apply it. The setting changes the model ID read by the Portable control panel.
+Both standalone 030 builds are experimental. Check saved settings and remount the appropriate PRAM image after changing core names. Portable uses PRAM slot 6 and the 030 models use slot 8.
 
-`python scripts/powerbook-firmware.py "path/to/originals" local` verifies original images by SHA-1 and generates each available boot slot in an existing local directory. Use `--slot 0 --slot 2` to require only the Portable files or `--slot 1 --slot 2` for the PowerBook 100. The tool leaves existing files in place.
+### Older and combined builds
 
-The 68030 PowerBooks under development use `boot3.rom`. Its layout is Jaws system ROM (`420DBFF3`), PMU v2, Niagara system ROM (`E33B2724`), PMU v3, with no padding. Each system ROM is 1 MiB and each PMU ROM is 6 KiB. Use `--slot 3 --jaws-only` for the 140, 145, 145B and 170 when Niagara originals are unavailable. The 160, 165 and 180 use the full file.
-
-In the 68030 RBF, choose **Model**, then **Apply and reset**. The default is PowerBook 140. This family has one floppy drive and uses the **68030 PowerBook PRAM image** entry. The standard RBF also offers **Niagara monitor** for models 160, 165 and 180. Guest boot, FPGA fit and timing still need validation.
+Keep `MacPowerBook/boot3.rom` for older standalone RBFs. The combined `MacPowerBook.qpf` and `MacPowerBook_TV525.qpf` projects still use `MacPortable/boot3.rom` and **Model → Apply and reset**. The flat-output tool option `--slot 3` packs the Jaws system ROM, PMU v2, Niagara system ROM and PMU v3 without padding. It falls back to the Jaws pair if Niagara is unavailable. Use `--slot 3 --jaws-only` to force that shorter file. Niagara requires the full pack.
 
 ## Use
 
@@ -34,8 +38,8 @@ The Portable has no power switch: after loading the core, press a key to turn it
 
 **Floppy 1** is the internal drive and **Floppy 2** is the external drive. **Floppy Write Protect** applies to either drive the next time an image is mounted. To unlock a writable image, eject it in the Mac, set **Floppy Write Protect** to **Off**, and remount it. Images MiSTer opens read-only stay protected.
 
-**Advanced → Mouse Speed Divisor** applies immediately. Smaller numbers move the pointer farther. The default is **8**, and the full range is **1/4** (fastest) through **12** (slowest).
+**Advanced â†’ Mouse Speed Divisor** applies immediately. Smaller numbers move the pointer farther. The default is **8**, and the full range is **1/4** (fastest) through **12** (slowest).
 
-**Advanced → Fast RAM** removes the RAM wait state, so RAM runs with zero wait states as on the PowerBook 100. ROM keeps its two. It is off by default, which matches the original Portable, and takes effect on **Apply and reset**.
+**Advanced â†’ Fast RAM** removes the RAM wait state, so RAM runs with zero wait states as on the PowerBook 100. ROM keeps its two. It is off by default, which matches the original Portable, and takes effect on **Apply and reset**.
 
 Development notes are in [docs/development.md](docs/development.md).

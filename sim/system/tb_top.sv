@@ -74,7 +74,7 @@ module tb_top;
 	final begin
 		if ($test$plusargs("pb030"))
 			$display("68030 PowerBook summary: model=%d pair=%b CPU reset released=%b entered high ROM=%b",
-			         emu.pb030_model, emu.pb030_pair_ready, emu.pb030_cpu_reset_n, pb030_entry);
+			         emu.pb030_model, emu.firmware_ready, emu.pb030_cpu_reset_n, pb030_entry);
 	end
 `endif
 
