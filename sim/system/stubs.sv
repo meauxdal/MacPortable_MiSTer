@@ -75,7 +75,8 @@ module hps_io #(
 	output     [24:0] ps2_mouse
 );
 	assign buttons      = 0;
-	assign ps2_key      = 0;
+	reg [10:0] sim_key = 0;
+	assign ps2_key      = sim_key;
 	assign ps2_mouse    = 0;
 
 	// Mac ROM (slot 0 or 1) and PMU firmware (slot 2), as bytes

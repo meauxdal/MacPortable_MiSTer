@@ -6,6 +6,7 @@
 #   MODEL=1 sh sim/system/run.sh 2000      # backlit / PowerBook 100 ROM
 #   PB030_FIRMWARE=/path/to/boot3.rom PB030_MODEL=1 sh sim/system/run.sh 800
 #   PB160_DIR=/path/to/MacPowerBook160 sh sim/system/run.sh 320
+#   STATUS=0 PB160_DIR=/path/to/MacPowerBook160 sh sim/system/run.sh 420 +keyboot
 #   LINT_ONLY=1 TV525=1 sh sim/system/run.sh
 #
 # Needs verilator (5.x). Builds in $WORK (default

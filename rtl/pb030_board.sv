@@ -86,6 +86,10 @@ module pb030_board #(
         if (!reset_n) power_requested <= 0;
         else if (auto_power || anykey) power_requested <= 1;
     end
+    // PMU v3 can release the CPU even with its power input low. In key
+    // mode start it with the request already asserted. Leave ADB running
+    // so it can latch the first key while the PMU waits.
+    wire pmu_reset = !reset_n || (niagara && !auto_power && !power_requested);
 
     // Idle power cycling resets only the CPU and FPU. A PMU reset also
     // resets the board and reinstates the ROM overlay for sleep or boot.
@@ -101,7 +105,7 @@ module pb030_board #(
     wire [1:0] cpu_clock_id;
 
     pb030_pmu pmu (
-        .clk(clk), .reset(!reset_n), .rom_wr(pmu_wr), .rom_addr(pmu_addr), .rom_data(pmu_word),
+        .clk(clk), .reset(pmu_reset), .rom_wr(pmu_wr), .rom_addr(pmu_addr), .rom_data(pmu_word),
         .rom_bank(niagara), .rom_write_bank(pmu_write_bank),
         .tick60(!vblank_n), .rtc_1hz(rtc_1hz), .power_on(power_requested), .charger_on(1'b1),
         .anykey(anykey), .adb_dev_n(adb_dev_n), .adb_host_n(adb_host_n),

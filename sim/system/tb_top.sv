@@ -63,6 +63,24 @@ module tb_top;
 
 `ifdef MAC_POWERBOOK_030
 	reg pb030_entry = 0;
+`ifdef MAC_POWERBOOK_160
+	reg key_sent = 0;
+	initial if ($test$plusargs("keyboot")) begin
+		wait (emu.powerbook.reset_n);
+		if (emu.powerbook.auto_power) $fatal(1, "Use STATUS=0 for +keyboot");
+		// Leave enough time for an unintended automatic boot, then tap Space.
+		#65_000_000_000;
+		@(negedge sclk);
+		key_sent = 1;
+		emu.hps_io.sim_key = {2'b11, 9'h029};
+		#5_000_000_000;
+		@(negedge sclk);
+		emu.hps_io.sim_key = {2'b00, 9'h029};
+	end
+	always @(posedge sclk)
+		if ($test$plusargs("keyboot") && !key_sent && emu.pb030_cpu_reset_n)
+			$fatal(1, "160 released CPU reset before key press");
+`endif
 	reg [31:0] last_030_fetch = 0;
 	integer transfers = 0;
 	// Sample the acknowledged value. At device_start a peripheral such as
@@ -343,6 +361,13 @@ module tb_top;
 	endtask
 
 	task automatic finish_run();
+`ifdef MAC_POWERBOOK_160
+		if ($test$plusargs("keyboot")) begin
+			if (!key_sent || !pb030_entry || !emu.pb030_cpu_reset_n)
+				$fatal(1, "160 did not boot after key press before deadline");
+			$display("PASS 160 waited for key and entered high ROM");
+		end
+`endif
 `ifndef MAC_POWERBOOK_030
 		$display("[%0t ps] end of run; last PC fetch %06h", $time, last_pc);
 		$write("last jump targets, oldest first:");
