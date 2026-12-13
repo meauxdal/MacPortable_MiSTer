@@ -11,6 +11,9 @@
 # Needs verilator (5.x). Builds in $WORK (default
 # ~/macportable_syssim, outside the repo). For 030 targets pc.log samples
 # CPU activity and LCD blanking, and io.log records board bus errors.
+# Add +trace030 for PMU handshake and blanking changes and acknowledged
+# I/O cycles (raw 32-bit bus data, target IDs in rtl/pb030_bus.vh).
+# The fetch address is the last observed program fetch, not an instruction PC.
 # The legacy 68000 also produces screen.pbm. Use absolute firmware paths.
 set -e
 REPO=$(cd "$(dirname "$0")/../.." && pwd)

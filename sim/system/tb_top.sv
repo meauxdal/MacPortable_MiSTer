@@ -65,6 +65,28 @@ module tb_top;
 	reg pb030_entry = 0;
 	reg [31:0] last_030_fetch = 0;
 	integer transfers = 0;
+	// Sample the acknowledged value. At device_start a peripheral such as
+	// SCSI may still be waiting for data. DSACK can span several clocks.
+	wire [2:0] pb_pins = {emu.powerbook.pmreq_n, emu.powerbook.pmack_n,
+	                      emu.powerbook.disp_blank};
+	wire pb_ack = !emu.powerbook.as_n && !emu.powerbook.ds_n &&
+	              emu.powerbook.dsack_n != 2'b11;
+	reg [2:0] prev_pins = 0;
+	reg prev_ack = 0;
+	always @(posedge sclk) if ($test$plusargs("trace030")) begin
+		prev_pins <= pb_pins;
+		prev_ack <= pb_ack;
+		if (prev_pins != pb_pins)
+			$fwrite(io_f, "%10.4f ms REQ/ACK=%b blank=%b PMU=%h fetch=%h\n",
+			        $realtime / 1e9, pb_pins[2:1], pb_pins[0],
+			        emu.powerbook.pmu.mcu.addr, last_030_fetch);
+		if (pb_ack && !prev_ack && !emu.powerbook.memory && !emu.powerbook.display)
+			$fwrite(io_f, "%10.4f ms target=%h addr=%h read=%b data=%h fetch=%h\n",
+			        $realtime / 1e9, emu.powerbook.target, emu.powerbook.addr,
+			        emu.powerbook.read_cycle,
+			        emu.powerbook.read_cycle ? emu.powerbook.rdata : emu.powerbook.wdata,
+			        last_030_fetch);
+	end
 	always @(posedge sclk) if (!emu.powerbook.as_n && emu.powerbook.berr)
 		$fwrite(io_f, "%10.3f ms BERR addr=%h read=%b fetch=%h\n",
 		        $realtime / 1e9, emu.powerbook.addr, emu.powerbook.read_cycle, last_030_fetch);
