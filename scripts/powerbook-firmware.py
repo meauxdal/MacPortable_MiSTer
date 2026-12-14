@@ -20,14 +20,6 @@ INSTALL = {
     "MacPowerBook160": {0: "E33B2724", 2: "PMU v3"},
 }
 
-# Flat output remains available for older builds and combined 030 projects.
-SLOTS = {
-    "0": ("96CA3846",),
-    "1": ("96645F9C",),
-    "2": ("PMU v1",),
-    "3": ("420DBFF3", "PMU v2", "E33B2724", "PMU v3"),
-}
-
 
 def find_images(source, names):
     expected = {IMAGES[name]: name for name in names}
@@ -48,47 +40,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="directory containing the original ROMs")
     parser.add_argument("output", type=Path, help="existing local output directory")
-    parser.add_argument("--install", choices=["all", *INSTALL],
+    parser.add_argument("--install", required=True, choices=["all", *INSTALL],
                         help="stage verified raw files in setname directories under output")
-    parser.add_argument("--slot", action="append", choices=SLOTS, help="require one slot (repeatable)")
-    parser.add_argument("--jaws-only", action="store_true", help="build slot 3 without Niagara")
     args = parser.parse_args()
-    if args.install and (args.slot or args.jaws_only):
-        parser.error("--slot and --jaws-only are for flat output only")
-    if args.install:
-        families = INSTALL if args.install == "all" else [args.install]
-        slots = {f"{family}/boot{slot}.rom": (name,)
-                 for family in families for slot, name in INSTALL[family].items()}
-    else:
-        slots = {f"boot{slot}.rom": SLOTS[slot] for slot in (args.slot or SLOTS)}
-        if args.jaws_only:
-            if "boot3.rom" not in slots:
-                parser.error("--jaws-only requires slot 3")
-            slots["boot3.rom"] = slots["boot3.rom"][:2]
+    families = INSTALL if args.install == "all" else [args.install]
+    slots = {args.output / family / f"boot{slot}.rom": name
+             for family in families for slot, name in INSTALL[family].items()}
 
     try:
         if not args.source.is_dir() or not args.output.is_dir():
             raise ValueError("Source and output must be existing directories")
-        required = {name for names in slots.values() for name in names}
+        required = set(slots.values())
         images = find_images(args.source, required)
-        if "boot3.rom" in slots and not all(name in images for name in slots["boot3.rom"][2:]):
-            slots["boot3.rom"] = slots["boot3.rom"][:2]
-        missing = {name for names in slots.values() for name in names if name not in images}
-        if (args.install or args.slot) and missing:
+        missing = required - images.keys()
+        if missing:
             raise ValueError("Missing verified firmware: " + ", ".join(sorted(missing)))
-        slots = {slot: names for slot, names in slots.items() if all(name in images for name in names)}
-        if not slots:
-            raise ValueError("No complete boot slot found in the source directory")
-        paths = {slot: args.output / slot for slot in slots}
-        for path in paths.values():
+        for path in slots:
             if path.exists():
                 raise FileExistsError(f"Output already exists: {path}")
-        for slot, names in slots.items():
-            paths[slot].parent.mkdir(exist_ok=True)
-            with paths[slot].open("xb") as output:
-                for name in names:
-                    output.write(images[name])
-            print(f"{slot}: {', '.join(names)}")
+        for path, name in slots.items():
+            path.parent.mkdir(exist_ok=True)
+            with path.open("xb") as output:
+                output.write(images[name])
+            print(f"{path.relative_to(args.output).as_posix()}: {name}")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

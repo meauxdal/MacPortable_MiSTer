@@ -87,20 +87,14 @@ module hps_io #(
 `endif
 	reg [7:0] mac_rom [0:(1<<ROM_BITS)-1];
 	reg [7:0] pmu_rom [0:6143];
-	reg [7:0] paired_rom [0:2109439];
-	integer paired_len;
 
 	integer model;
 	initial begin
 		// default: Power on Automatic (bit 21); override with +status=<hex>
 	if (!$value$plusargs("status=%h", status)) status = 128'h0020_0000;
 		model = ROM_BITS == 20 ? 0 : status[19];
-		if (!$value$plusargs("pb030=%d", paired_len)) paired_len = 0;
-		if (paired_len != 0) $readmemh("boot3.hex", paired_rom, 0, paired_len-1);
-		else begin
-			$readmemh("boot0.hex", mac_rom);
-			$readmemh("boot2.hex", pmu_rom);
-		end
+		$readmemh("boot0.hex", mac_rom);
+		$readmemh("boot2.hex", pmu_rom);
 		// 2026-11-29 12:00 UTC, with the bit 32 "new" toggle set
 		TIMESTAMP = {1'b1, 32'd1796040000};
 	end
@@ -115,11 +109,9 @@ module hps_io #(
 	reg [21:0] pos = 0;
 	reg [15:0] delay = 16'd2000;
 	reg  [2:0] hold = 0;
-	wire paired = paired_len != 0;
-	wire [21:0] len = paired ? paired_len[21:0] : file == 0 ? (22'd1 << ROM_BITS) : 22'd6144;
-	wire  [7:0] b0 = paired ? paired_rom[pos] : file == 0 ? mac_rom[pos[ROM_BITS-1:0]] : pmu_rom[pos[12:0]];
-	wire  [7:0] b1 = paired ? paired_rom[pos + 1'd1] :
-		             file == 0 ? mac_rom[pos[ROM_BITS-1:0] + 1'd1] : pmu_rom[pos[12:0] + 1'd1];
+	wire [21:0] len = file == 0 ? (22'd1 << ROM_BITS) : 22'd6144;
+	wire  [7:0] b0 = file == 0 ? mac_rom[pos[ROM_BITS-1:0]] : pmu_rom[pos[12:0]];
+	wire  [7:0] b1 = file == 0 ? mac_rom[pos[ROM_BITS-1:0] + 1'd1] : pmu_rom[pos[12:0] + 1'd1];
 
 	always @(posedge clk_sys) begin
 		ioctl_wr <= 0;
@@ -127,7 +119,7 @@ module hps_io #(
 		S_IDLE: if (delay) delay <= delay - 1'd1;
 		        else begin
 		        	ioctl_download <= 1;
-				ioctl_index <= paired ? 16'h00c0 : file == 0 ? {8'd0, model[1:0], 6'd0} : 16'h0080;
+				ioctl_index <= file == 0 ? {8'd0, model[1:0], 6'd0} : 16'h0080;
 		        	pos <= 0;
 		        	st <= S_WR;
 		        end
@@ -149,8 +141,8 @@ module hps_io #(
 		        else begin
 		        	ioctl_download <= 0;
 		        	$display("[%0t ps] hps_io: %s loaded (%0d bytes)", $time,
-		        	         paired ? "68030 firmware pair" : file == 0 ? "Mac ROM" : "PMU firmware", len);
-		        	if (!paired && file == 0) begin
+					         file == 0 ? "Mac ROM" : "PMU firmware", len);
+					if (file == 0) begin
 		        		file <= 1;
 		        		delay <= 16'd2000;
 		        		st <= S_IDLE;

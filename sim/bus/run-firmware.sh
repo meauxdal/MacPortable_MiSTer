@@ -8,6 +8,3 @@ for portable in 0 1; do
         -o "$work/test" rtl/pb030_firmware.sv sim/bus/tb_mac_raw_firmware.sv
     timeout 30s vvp "$work/test"
 done
-iverilog -g2012 -s tb_pb030_firmware -o "$work/test" \
-    rtl/pb030_firmware.sv sim/bus/tb_pb030_firmware.sv
-timeout 12s vvp "$work/test"

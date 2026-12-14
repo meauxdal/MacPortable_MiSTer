@@ -65,14 +65,10 @@ class FirmwareTests(unittest.TestCase):
         self.assertEqual(existing.read_bytes(), b"keep")
         self.assertFalse((self.output / "MacPortable").exists())
 
-    def test_legacy_pack(self):
-        self.invoke("--slot", "3")
-        pair = self.data["420DBFF3"] + self.data["PMU v2"]
-        pack = self.output / "boot3.rom"
-        self.assertEqual(pack.read_bytes(), pair + self.data["E33B2724"] + self.data["PMU v3"])
-        pack.unlink()
-        self.invoke("--slot", "3", "--jaws-only")
-        self.assertEqual(pack.read_bytes(), pair)
+    def test_requires_family_selection(self):
+        with self.assertRaises(SystemExit):
+            self.invoke()
+        self.assertFalse(list(self.output.iterdir()))
 
 
 if __name__ == "__main__":

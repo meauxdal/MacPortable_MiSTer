@@ -197,8 +197,6 @@ localparam CONF_STR = {
 	`ifdef MAC_POWERBOOK_160
 	"H6-,Check boot0.rom;",
 	"H7-,Check boot2.rom;",
-	`elsif MAC_POWERBOOK_030
-	"H6-,Check boot3.rom;",
 	`else
 	"H6-,Check selected system ROM;",
 	"H7-,Check boot2.rom;",
@@ -1385,20 +1383,6 @@ mac_raw_firmware firmware (
 	.rom_write(pb030_rom_write), .pmu_write(pb030_pmu_write),
 	.system_ready(system_ready), .pmu_ready(pmu_ready)
 );
-`elsif MAC_POWERBOOK_030
-assign portable_rom_write = 0;
-assign pmu_rom_wr = 0;
-wire jaws_firmware_ready, niagara_firmware_ready;
-pb030_firmware pb030_firmware (
-	.clk(clk_sys), .download(pb030_enable && dio_download), .index(dio_index),
-	.write_word(ioctl_write), .byte_addr(ioctl_addr), .loading(firmware_loading),
-	.rom_write(pb030_rom_write), .pmu_write(pb030_pmu_write), .niagara(pb030_niagara),
-	.rom_word_addr(pb030_rom_word_addr), .pmu_byte_addr(pb030_pmu_byte_addr),
-	.jaws_ready(jaws_firmware_ready), .niagara_ready(niagara_firmware_ready)
-);
-
-assign system_ready = pb030_model_niagara ? niagara_firmware_ready : jaws_firmware_ready;
-assign pmu_ready = system_ready;
 `else
 assign pb030_rom_write = 0;
 assign pb030_niagara = 0;

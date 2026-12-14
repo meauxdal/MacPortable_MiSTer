@@ -4,7 +4,6 @@
 #
 #   sh sim/system/run.sh [ms] [extra plusargs...]
 #   MODEL=1 sh sim/system/run.sh 2000      # backlit / PowerBook 100 ROM
-#   PB030_FIRMWARE=/path/to/boot3.rom PB030_MODEL=1 sh sim/system/run.sh 800
 #   PB160_DIR=/path/to/MacPowerBook160 sh sim/system/run.sh 320
 #   STATUS=0 PB160_DIR=/path/to/MacPowerBook160 sh sim/system/run.sh 420 +keyboot
 #   LINT_ONLY=1 TV525=1 sh sim/system/run.sh
@@ -33,20 +32,6 @@ if [ -n "${PB160_DIR:-}" ]; then
 	od -An -v -tx1 -w1 "$PB160_DIR/boot0.rom" > boot0.hex
 	od -An -v -tx1 -w1 "$PB160_DIR/boot2.rom" > boot2.hex
 	set -- +pb030 "$@"
-elif [ -n "${PB030_FIRMWARE:-}" ]; then
-	PB030_MODEL=${PB030_MODEL:-1}
-	case $PB030_MODEL in
-		[1-7]) ;;
-		*) echo 'PB030_MODEL must be a model index from 1 through 7' >&2; exit 1 ;;
-	esac
-	bytes=$(wc -c < "$PB030_FIRMWARE")
-	case "$bytes:$PB030_MODEL" in
-		1054720:[1-4]|2109440:[1-7]) ;;
-		*) echo 'PB030_FIRMWARE does not contain the selected model pair' >&2; exit 1 ;;
-	esac
-	STATUS=${STATUS:-$(printf '%x' "$(( (PB030_MODEL << 39) | 0x200000 ))")}
-	od -An -v -tx1 -w1 "$PB030_FIRMWARE" > boot3.hex
-	set -- +pb030="$bytes" "$@"
 elif [ "$MODEL" = 1 ]; then
 	ROM="$REPO/rom/Macintosh Portable (backlit), PowerBook 100 (1991-06-06) [96645F9C].rom"
 	STATUS=${STATUS:-00280000}
@@ -54,7 +39,7 @@ else
 	ROM="$REPO/rom/Macintosh Portable (1989-02) [96CA3846].rom"
 	STATUS=${STATUS:-00200000}
 fi
-if [ -z "${PB030_FIRMWARE:-}${PB160_DIR:-}" ] && [ "${LINT_ONLY:-0}" != 1 ]; then
+if [ -z "${PB160_DIR:-}" ] && [ "${LINT_ONLY:-0}" != 1 ]; then
 	od -An -v -tx1 -w1 "$ROM" > boot0.hex
 	od -An -v -tx1 -w1 "$REPO"/rom/PMU*.bin > boot2.hex
 fi
@@ -73,9 +58,8 @@ fi
 R="$REPO/rtl"
 CPU_DEFINE=-DSIM_LEGACY_68000
 CPU_FILES=
-if [ -n "${PB030_FIRMWARE:-}${PB160_DIR:-}" ]; then
-	CPU_DEFINE="-DTG68K_GHDL -DMAC_POWERBOOK_030"
-	if [ -n "${PB160_DIR:-}" ]; then CPU_DEFINE="$CPU_DEFINE -DMAC_POWERBOOK_160"; fi
+if [ -n "${PB160_DIR:-}" ]; then
+	CPU_DEFINE="-DTG68K_GHDL -DMAC_POWERBOOK_030 -DMAC_POWERBOOK_160"
 	ghdl -a --std=08 -fsynopsys "$R/tg68k/TG68K_Pack.vhd" "$R/tg68k/TG68K_ALU.vhd" \
 		"$R/tg68k/TG68K_PMMU_030.vhd" "$R/tg68k/TG68KdotC_Kernel.vhd"
 	ghdl synth --std=08 -fsynopsys --latches --out=verilog -gSR_Read=2 -gVBR_Stackframe=2 \
