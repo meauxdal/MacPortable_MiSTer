@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // VIA1 and the battery-backed serial RTC on the 68030 PowerBook boards.
 module pb030_via (
     input  wire        clk,

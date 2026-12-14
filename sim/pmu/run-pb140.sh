@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Elle Ball
 # Run in Linux or WSL with the local PMU v2 binary, or PMU v3 binary and +v3.
 set -eu
 repo=$(cd "$(dirname "$0")/../.." && pwd)

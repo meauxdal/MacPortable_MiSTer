@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // VSC, Ariel DAC and AIV3 registers used by the Niagara declaration driver.
 module pb030_vsc_regs (
     input  wire        clk,

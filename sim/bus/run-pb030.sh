@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Elle Ball
 # Focused PowerBook bus and external-video checks. Run from Linux or WSL.
 set -eu
 cd "$(dirname "$0")/../.."

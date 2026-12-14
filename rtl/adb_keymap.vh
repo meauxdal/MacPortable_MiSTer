@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 //
 // adb_keymap.vh -- PS/2 scan code set 2 (MiSTer ps2_key[8:0], bit 8 = E0
 // prefix) to ADB key code, as the SE core's adb.sv mapped it. 7F = no key.

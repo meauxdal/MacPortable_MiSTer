@@ -39,3 +39,16 @@ The Portable has no power switch: after loading the core, press a key to turn it
 **Advanced â†’ Fast RAM** removes the RAM wait state, so RAM runs with zero wait states as on the PowerBook 100. ROM keeps its two. It is off by default, which matches the original Portable, and takes effect on **Apply and reset**.
 
 Development notes are in [docs/development.md](docs/development.md).
+
+## License
+
+This core is distributed under the GNU General Public License, version 2 or (at your option) any later version; see [LICENSE](LICENSE). Individual files keep the notices of their authors.
+
+Files written for this core, such as the PowerBook board (`rtl/pb030_*`), the Power Manager (`rtl/pmu/`), Portable video, floppy glue, ADB, the simulation benches and the tools, are Copyright (C) 2026 Elle Ball and carry an `SPDX-License-Identifier: GPL-2.0-or-later` header.
+
+Other people's work in this repository:
+
+- The base core and the `sys` framework come from [MacPlus_MiSTer](https://github.com/MiSTer-devel/MacPlus_MiSTer) by Sorgelig and contributors, including `MacPortable.sv` and `MacPowerBook140.sv`, which are derived from its top level.
+- The `se30_*` modules, `rtl/fpu/` and the 68030 additions in `rtl/tg68k/` come from db0's MacSE30_MiSTer core.
+- TG68K is by Tobias Gubener.
+- The Power Manager's 740 CPU follows the behaviour of MAME's m6502 and m5074x devices (BSD-3-Clause). `rtl/pmu/m740_cycles.vh` is generated from MAME's 740 microcode listings by `tools/m740_cycles.py`.

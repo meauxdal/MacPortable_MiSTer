@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // Read-only PowerBook 160 LCD overlay. Four samples, newest first.
 // Each row is PC, board address, last acknowledged I/O address, then
 // I/O byte, three flag digits and the low 12 bits of the transfer count.

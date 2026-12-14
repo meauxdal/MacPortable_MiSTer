@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 `ifdef PORTABLE_FLOPPY_TRACE
 // One disk event, the ensuing eject strobe, and the first disk-present poll
 // after that strobe. Each snapshot is buffered while UART sends earlier ones.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // Index zero is the unchanged Portable/PB100 selector on OSD bit 19.
 module pb030_models (
     input  wire [2:0] model,

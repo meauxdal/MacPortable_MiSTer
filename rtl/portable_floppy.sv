@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // portable_floppy.sv - the Portable's SWIM and its two FDHD SuperDrives,
 // taken whole from the SE/30 core (MacSE30_MiSTer_db0 @ a6ce1c2): se30_swim,
 // se30_fdhd, and per drive the image chain se30_flp_loader (SD -> SDRAM),

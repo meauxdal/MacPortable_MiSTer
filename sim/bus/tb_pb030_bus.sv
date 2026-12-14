@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 `timescale 1ns/1ps
 `include "rtl/pb030_bus.vh"
 `include "rtl/sdram_map.vh"

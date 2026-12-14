@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // PowerBook 140/170 motherboard, drawing 050-0409 sheets 2, 3 and 6.
 module pb030_pmu (
     input  wire        clk,

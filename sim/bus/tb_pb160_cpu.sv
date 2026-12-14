@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 `timescale 1ps/1ps
 module tb_pb160_cpu;
     wire fast, kernel;

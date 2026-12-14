@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // Pseudo-VIA in the PowerBook Miscellaneous GLU. Register selects are
 // spaced $200 bytes apart. PMINT goes to VIA1 CB1 independently of IFR.
 module pb030_misc_glu (

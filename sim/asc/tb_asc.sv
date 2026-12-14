@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 `timescale 1ns/1ps
 // The Portable's ASC port: db0's se30_asc.v behind dataController_top's
 // adapter (D8-D15, A0 = /UDS, the read buffer, one strobe per cycle, DTACK

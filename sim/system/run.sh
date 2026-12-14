@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Elle Ball
 # run.sh -- whole-core simulation: the real MacPortable.sv top with the real
 # Mac ROM and PMU firmware, under Verilator (run it in WSL or Linux).
 #

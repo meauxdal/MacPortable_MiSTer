@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 //
 // m740.sv -- Mitsubishi 740-series CPU (as in the M50753 Power Manager).
 //

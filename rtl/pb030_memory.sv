@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 `include "rtl/sdram_map.vh"
 
 // The guest sees a 32-bit RAM/ROM port. Service it with up to two of the

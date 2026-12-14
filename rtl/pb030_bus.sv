@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 `include "rtl/pb030_bus.vh"
 
 // Jaws CPU GLU. TG68K supplies physical addresses after PMMU translation.

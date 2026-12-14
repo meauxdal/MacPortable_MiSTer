@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // tb_top.sv -- whole-core simulation of MacPortable.sv under Verilator.
 //
 // Runs the real emu top (stand-ins for the PLL, hps_io and SDRAM in

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // tb_pmu.sv -- run the Portable PMU firmware through pmu_glue.sv.
 //
 // Usage (ModelSim): see sim/pmu/run.ps1. The firmware image is not in git;

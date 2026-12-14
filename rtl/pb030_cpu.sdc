@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Elle Ball
+
 # The two-phase CPU bus crosses through request and completion toggles.
 set pb030_clock [get_clocks {*|pb030_pll|*|divclk}]
 # Keep both 160 outputs in the same group. All 50 <-> 25 MHz paths are timed.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // A CPU sampler on the MiSTer UART, for finding where a hang spins on the
 // real board (OSD Advanced > Serial port > CPU trace; read /dev/ttyS1 on the
 // MiSTer at 115200 8N1).

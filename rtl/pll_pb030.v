@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // Independent clock for the 68030 and 68882. The PB bus bridge carries
 // complete transactions between this clock and the 31.3344 MHz board.
 `timescale 1ps/1ps

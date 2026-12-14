@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 //
 // pmu_glue.sv -- the Power Manager (m50753.sv) and its wiring to the rest
 // of the Portable, as MAME's macprtb driver connects it (see docs/pmu.md).

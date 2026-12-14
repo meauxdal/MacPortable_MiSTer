@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 `timescale 1ns/1ps
 module tb_pb160_trace;
     reg clk = 0, cpu_clk = 0;

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 //
 // m50753.sv -- Mitsubishi M50753 microcontroller: the Portable's Power
 // Manager (PMU). A 740 CPU (m740.sv) with 192 bytes of RAM, 6K of mask ROM

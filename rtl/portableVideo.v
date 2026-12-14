@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // The LCD interface uses its own 32 KiB of RAM. The FPGA raster uses one
 // pixel per 31.3344 MHz system clock: 1220 x 427 totals give 60.1497 Hz.
 module portableVideo(

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 //
 // adb_bus.sv -- the Portable's ADB devices at the bit level: a keyboard
 // (address 2, handler 2, from MiSTer PS/2 key events) and a mouse standing

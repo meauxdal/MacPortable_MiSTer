@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // Main sends one WIDE transfer per file. Only a completed, contiguous
 // replacement qualifies a slot. Slot 1 is a second system ROM on Portable
 // and reserved for future video firmware on standalone 030 targets.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // Digital playback path of Apple's DFAC. VIA2 PB3, PB4 and PB0 are
 // the serial data, bit clock and latch. The control byte is sent LSB first.
 module pb030_dfac (

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // tb_adb.sv -- check rtl/adb_bus.sv against an ADB host that bit-bangs the
 // line with spec timings, as the PMU firmware does.
 //

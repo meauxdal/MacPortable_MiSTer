@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // stubs.sv -- sim-only stand-ins for the parts of the MiSTer framework that
 // MacPortable.sv instantiates, so the real emu top runs under Verilator:
 //

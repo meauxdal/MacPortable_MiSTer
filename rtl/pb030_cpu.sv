@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // A single outstanding request is held through completion. The 140
 // baseline clocks the CPU and board from the same 31.3344 MHz output.
 module pb030_cpu #(

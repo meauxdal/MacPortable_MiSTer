@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Elle Ball
+
 # run.ps1 -- simulate the PMU firmware on m50753.sv with ModelSim ASE.
 #
 #   .\sim\pmu\run.ps1 [-Ms 1200] [-KeyMs 500] [-CheckClock] [-CheckPram] [-CheckPower] [-CheckSleep]

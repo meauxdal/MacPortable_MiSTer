@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // Chips & Technologies 65210 (Dartanian). The same raster conventions as
 // the DDC are used for MiSTer's 640 x 400, 60.15 Hz presentation.
 module pb030_gsc (

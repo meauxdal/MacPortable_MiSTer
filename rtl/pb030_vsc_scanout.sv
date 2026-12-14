@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Elle Ball
+
 // A Niagara framebuffer backed by a reserved 512 KiB region in MiSTer DDRAM.
 // Two scanlines are cached in FPGA RAM. CPU and scanout share a single
 // outstanding DDRAM transaction, with scanline fetches given priority.

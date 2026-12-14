@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Elle Ball
+
 # run.ps1 -- check rtl/adb_bus.sv with ModelSim ASE (sim/adb/tb_adb.sv).
 #
 #   .\sim\adb\run.ps1

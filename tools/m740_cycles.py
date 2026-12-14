@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Elle Ball
 """Generate rtl/pmu/m740_cycles.vh: bus cycles per M740 opcode.
 
 Counts the bus accesses in MAME's 740 microcode (om740.lst, falling back to

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Elle Ball
 """m740_dis.py <dm740.lst> <PMU .bin> <start> <end>: disassemble the PMU ROM.
 
 dm740.lst is MAME's 740 opcode map (src/devices/cpu/m6502, BSD-3-Clause).
