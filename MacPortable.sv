@@ -182,6 +182,8 @@ localparam CONF_STR = {
 	// (rtl/portable_pc_trace.sv) for finding where a hang spins
 	`ifndef MAC_POWERBOOK_030
 	"P2O[38],Serial port,Modem,CPU trace;",
+	`elsif MAC_POWERBOOK_160
+	"P2O[47:46],Boot trace,Off,Live,Hold;",
 	`endif
 	"P2-;",
 	// the programmer's switches on the Portable's left side (bits 28-29,
@@ -1519,8 +1521,10 @@ pll_pb030 pb030_pll (
 
 `ifdef MAC_POWERBOOK_160
 pb030_board #(.WITH_FPU(0), .SPLIT_CLOCK(1)) powerbook (
+	.trace_mode(status[47:46]),
 `else
 pb030_board powerbook (
+	.trace_mode(2'd0),
 `endif
 	.clk(clk_sys), .cpu_clk(pb030_cpu_clk), .kernel_clk(pb030_kernel_clk), .phi1(clk16_en_p),
 	.clock_id(pb030_model_clock), .ram_mb(pb030_model_ram), .fpu_present(pb030_model_fpu),

@@ -22,6 +22,7 @@ module pb030_board #(
     output wire [23:0] vsc_rgb,
     input  wire        reset_n,
     input  wire        auto_power,
+    input  wire [1:0]  trace_mode,
     input  wire        pmu_wr,
     input  wire        pmu_write_bank,
     input  wire [12:0] pmu_addr,
@@ -118,7 +119,10 @@ module pb030_board #(
         .ps2_key(ps2_key), .ps2_mouse(ps2_mouse), .mouseDivQuarters(mouse_div),
         .capslock(capslock), .anykey(anykey)
     );
+    wire [31:0] opcode_pc;
+    wire halted;
     pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .SPLIT_CLOCK(SPLIT_CLOCK), .WITH_FPU(WITH_FPU)) cpu (
+        .opcode_pc(opcode_pc), .halted(halted),
         .clk(clk), .fast_clk(cpu_clk), .kernel_clk(kernel_clk), .clock_id(cpu_clock_id), .fpu_present(fpu_present),
         .reset_n(cpu_reset_n), .halt_n(pmu_halt_n),
         .addr(addr), .as_n(as_n), .ds_n(ds_n), .read_cycle(read_cycle), .fc(fc), .size(size),
@@ -219,8 +223,24 @@ module pb030_board #(
     );
     wire gsc_hs, gsc_vs, gsc_vblank_n, gsc_de;
     wire [7:0] gsc_luma;
+    wire [7:0] lcd_luma;
+    generate
+        if (SPLIT_CLOCK) begin : boot_trace
+            pb160_trace trace (
+                .clk(clk), .cpu_clk(cpu_clk), .reset_n(cpu_reset_n), .mode(trace_mode),
+                .opcode_pc(opcode_pc), .halted(halted), .pmu_halt_n(pmu_halt_n),
+                .pmreq_n(pmreq_n), .pmack_n(pmack_n), .ipl_n(ipl_n), .as_n(as_n),
+                .ack(dsack_n != 2'b11), .io_cycle(!memory && !display),
+                .addr(addr), .read_cycle(read_cycle), .io_data(read_cycle ? rdata[31:24] : register_wdata),
+                .disp_blank(disp_blank), .scsi_irq(scsi_irq), .sound_irq(sound_irq),
+                .de(gsc_de), .vblank_n(gsc_vblank_n), .pixel(gsc_luma), .luma(lcd_luma)
+            );
+        end else begin : no_trace
+            assign lcd_luma = gsc_luma;
+        end
+    endgenerate
     assign {hsync, vsync, vblank_n, de, luma} = niagara ?
-           {gsc_hs, gsc_vs, gsc_vblank_n, gsc_de, gsc_luma} :
+           {gsc_hs, gsc_vs, gsc_vblank_n, gsc_de, lcd_luma} :
            {mono_hs, mono_vs, mono_vblank_n, mono_de, {8{mono_pixel}}};
     // Jaws exposes the shared 32 KiB LCD RAM on a 16-bit port.
     assign mono_select = board_reset_n && device_start && display && !niagara;

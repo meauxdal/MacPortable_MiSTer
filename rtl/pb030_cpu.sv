@@ -24,11 +24,14 @@ module pb030_cpu #(
     input  wire        berr,
     input  wire [2:0]  ipl_n,
     input  wire        cache_disable,
+    output wire [31:0] opcode_pc,
+    output wire        halted,
     output wire        peripheral_reset_n
 );
 `ifdef SIM_LEGACY_68000
     // The legacy-only Verilator harness can run without GHDL.
     assign {addr, fc, size, wdata} = 0;
+    assign {opcode_pc, halted} = 0;
     assign {as_n, ds_n, read_cycle, peripheral_reset_n} = 4'b1111;
 `else
     wire [31:0] core_addr, core_wdata, fpu_rdata;
@@ -134,6 +137,8 @@ module pb030_cpu #(
     end
 
     // Fewer cached translations save logic while retaining the page walker.
+    wire [56:0] debug_exception;
+    assign opcode_pc = debug_exception[31:0];
     tg68k #(.ATC_ENTRIES(8), .KCLK(SPLIT_CLOCK)) cpu (
         .clk(fast_clk), .clk_k(clk_k), .phi1(phi1), .phi2(phi2),
         .reset_n(reset_sync[1]), .ecs(), .cpu_addr(core_addr), .cpu_as_n(core_as_n), .cpu_ds_n(core_ds_n),
@@ -143,8 +148,8 @@ module pb030_cpu #(
         .berr((fpu_cs && !fpu_enabled) || (reply_valid && result[0])), .cbreq(), .cback(1'b0),
         .ipl_n(ipl_sync), .cdis(cache_disable), .coff(2'b00), .pace_en(1'b1), .post_en(1'b0),
         .xc_en(1'b0), .xc_flush(1'b0), .xc_big(1'b0), .dbg_xc(),
-        .reset_out_n(core_reset_out), .halted(),
-        .dbg_d6(), .dbg_d7(), .dbg_trg(), .dbg_exc(), .dbg_pace(), .dbg_wrap(),
+        .reset_out_n(core_reset_out), .halted(halted),
+        .dbg_d6(), .dbg_d7(), .dbg_trg(), .dbg_exc(debug_exception), .dbg_pace(), .dbg_wrap(),
         .dbg_cache(), .dbg_mmuf(), .dbg_rpr(), .dbg_rpk(), .dbg_jtp(), .dbg_jte()
     );
 

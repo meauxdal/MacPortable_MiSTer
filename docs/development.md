@@ -74,6 +74,29 @@ Changes from 0.275 to 0.289 that touch the Portable, checked against the core on
 - **SCSI pseudo-DMA helper**: read FIFO handling changed (bytes kept across phase checks). The core uses its own NCR5380 model, so this is reference only.
 - **SCC**: receive clocking and receive interrupts reworked; RR2 is unchanged.
 
+## PowerBook 160 boot trace
+
+Use the internal LCD output with Niagara monitor set to Off. After the stall, open **Advanced → Boot trace**, select **Live**, then **Hold**. Close the OSD and capture all four rows. The setting takes effect without a reset. Hold freezes only the trace. Off hides it and continues sampling.
+
+Rows run newest to oldest at about 168 ms per sample. Each row has four hexadecimal groups.
+
+| Group | Meaning |
+| --- | --- |
+| 1 | TG68K opcode PC, including instructions served by the cache |
+| 2 | Current board address, or the last address when idle |
+| 3 | Last acknowledged I/O address, excluding memory and framebuffer transfers |
+| 4 | `DDHPFNNN` as decoded below |
+
+`DD` is the byte read or written at the address in group 3. The following three digits contain flags, with bits listed from high to low.
+
+| Digit | Bit 3 | Bit 2 | Bit 1 | Bit 0 |
+| --- | --- | --- | --- | --- |
+| H | CPU double fault halt | PMU holds HALT | PMREQ pin | PMACK pin |
+| P | Board cycle active | IPL level bit 2 | IPL level bit 1 | IPL level bit 0 |
+| F | Last I/O was a read | PMU blanks LCD | SCSI IRQ | Sound IRQ |
+
+Both PMU handshake pins are active low. `NNN` counts acknowledged board transfers modulo 4096. The PC and CPU halt flag are sampled a few board clocks before the bus fields. A repeated PC with a changing count suggests a polling loop. A fixed address with the active bit set and a stationary count suggests a pending transfer. A cache-only loop can leave the board idle.
+
 ## Whole-core simulation
 
 `sh sim/bus/run.sh` uses Icarus Verilog to check SDRAM slot completion, late strobes, direction changes and floppy arbitration in isolation.

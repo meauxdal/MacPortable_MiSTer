@@ -7,9 +7,11 @@ module tb_pb160_cpu;
 
     wire [31:0] addr, wdata;
     reg [31:0] rdata;
-    wire as_n, rd;
+    wire as_n, rd, halted;
+    wire [31:0] opcode_pc;
     pb030_cpu #(.SPLIT_CLOCK(1), .WITH_FPU(0)) dut (
         .clk(board), .fast_clk(fast), .kernel_clk(kernel), .clock_id({1'b0, !econo}),
+        .opcode_pc(opcode_pc), .halted(halted),
         .fpu_present(1'b0), .reset_n(reset_n), .halt_n(halt_n),
         .addr(addr), .as_n(as_n), .ds_n(), .read_cycle(rd), .fc(), .size(),
         .wdata(wdata), .rdata(rdata), .dsack_n(as_n ? 2'b11 : 2'b00),
@@ -63,6 +65,7 @@ module tb_pb160_cpu;
         reset_n = 1;
         check_rate(1024,1024);
         if (writes != 2) $fatal(1, "expected second write at full speed");
+        if (halted || opcode_pc !== 32'h1006) $fatal(1, "BRA loop PC %h halted=%b", opcode_pc, halted);
         $display("PASS PB160 split clock, HALT, Econo and reset program");
         $finish;
     end
