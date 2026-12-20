@@ -126,16 +126,15 @@ module m50753 #(parameter DUAL_ROM = 0)
 	(* ramstyle = "M10K, no_rw_check" *) reg [7:0] ram [0:191];
 	reg  [7:0] rom_q, ram_q;
 
-	// block RAM power-up contents (the FPGA's initial image, and the same
-	// for simulation): zero, except the Portable firmware's tick count
-	// ($24). The real part's RAM powers up undefined; from 0 the first
-	// second (RTC, battery and charger status) would take 256 ticks, 4.3 s,
-	// while the Mac may already be asking for the battery level, and 1 ends
-	// it on the first tick.
+	// Seed the firmware countdown once at power-up. A zero count wraps
+	// to $FF and delays the first battery and charger update. PowerBook
+	// v2/v3 use $25 and reload $5B at startup (as in MAME macpwrbk030).
+	// Portable v1 uses $24 and refreshes on the first tick.
 	integer i;
 	initial begin
 		for (i = 0; i < 192; i = i + 1) ram[i] = 8'd0;
-		ram[8'h24] = 8'd1;
+		if (DUAL_ROM) ram[8'h25] = 8'h5b;
+		else ram[8'h24] = 8'd1;
 	end
 
 	wire [12:0] rom_index = addr[12:0] - 13'h0800;   // $E800 -> 0

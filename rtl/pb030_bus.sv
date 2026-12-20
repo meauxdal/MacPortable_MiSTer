@@ -26,7 +26,6 @@ module pb030_bus (
     input  wire        scc_irq,
     input  wire        fpu_present,
     input  wire        niagara,
-    input  wire        sound_irq,
     input  wire [3:0]  ram_mb,
     input  wire [1:0]  clock_id,
     input  wire        active_matrix,
@@ -127,7 +126,7 @@ module pb030_bus (
     reg [7:0] clock_select;
     reg [1:0] bank_a, bank_b, bank_c;
     reg [7:0] ponti_modem, ponti_sound, ponti_spi, ponti_backlight;
-    reg sound_latch, sound_irq_prev;
+    reg sound_latch;
     wire [1:0] selected_clock = niagara || clock_select[0] ? clock_id : 2'd0;
     assign cpu_clock_id = !econo[1] ? selected_clock :
                           !niagara && selected_clock == 0 ? 2'd3 : 2'd0;
@@ -174,8 +173,6 @@ module pb030_bus (
 
     always @(posedge clk) begin
         power_cycle <= cycle_ack;
-        sound_irq_prev <= sound_irq;
-        if (sound_irq && !sound_irq_prev) sound_latch <= 1;
         if (!reset_n) begin
             overlay <= 1;
             ram_wait <= 0;
@@ -193,6 +190,8 @@ module pb030_bus (
             ponti_backlight <= 0;
             sound_latch <= 0;
         end else if (active && !started) begin
+            // Ponti records sound chip writes even when EASC IRQs are masked.
+            if (niagara && target == `PB030_EASC && !cpu_read) sound_latch <= 1;
             if (target == `PB030_ROM && cpu_read && direct_rom) overlay <= 0;
             if (target == `PB030_JAWS && !cpu_read) begin
                 case (jaws_reg)

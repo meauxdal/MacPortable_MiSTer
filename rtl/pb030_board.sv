@@ -196,7 +196,7 @@ module pb030_board #(
         .cpu_ds_n(ds_n), .cpu_read(read_cycle), .cpu_fc(fc), .cpu_size(size), .cpu_wdata(wdata),
         .cpu_rdata(rdata), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n), .via_irq(!via_irq_n),
         .misc_irq(misc_irq || (niagara && vsc_irq)), .scc_irq(scc_irq), .fpu_present(1'b0), .ram_mb(ram_mb),
-        .niagara(niagara), .sound_irq(sound_irq),
+        .niagara(niagara),
         .clock_id(clock_id), .active_matrix(active_matrix), .overlay(), .power_cycle(power_cycle),
         .cpu_clock_id(cpu_clock_id), .target(target), .ext_vram(ext_vram), .device_addr(device_addr),
         .device_start(device_start), .byte_enable(byte_enable), .register_wdata(register_wdata),

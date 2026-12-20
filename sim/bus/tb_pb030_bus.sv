@@ -53,7 +53,7 @@ module tb_pb030_bus;
         .cpu_ds_n(cpu_ds_n), .cpu_read(cpu_read), .cpu_fc(cpu_fc), .cpu_size(cpu_size),
         .cpu_wdata(cpu_wdata), .cpu_rdata(cpu_rdata), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n),
         .via_irq(via_irq), .misc_irq(misc_irq), .scc_irq(scc_irq), .fpu_present(1'b0),
-        .niagara(niagara), .sound_irq(1'b0),
+        .niagara(niagara),
         .ram_mb(niagara ? 4'd4 : 4'd2), .clock_id(niagara ? 2'd1 : 2'd0), .active_matrix(1'b0),
         .overlay(overlay), .power_cycle(power_cycle), .cpu_clock_id(cpu_clock_id),
         .target(target), .ext_vram(ext_vram), .device_addr(device_addr),
@@ -230,6 +230,20 @@ module tb_pb030_bus;
         cpu_read = 1;
         cycle(32'h50f96400, `PB030_JAWS, 2'b10);
         if (cpu_rdata != 32'h50505050) $fatal(1, "Ponti sound control");
+        cycle(32'h50f14800, `PB030_EASC, 2'b10);
+        cycle(32'h50f96400, `PB030_JAWS, 2'b10);
+        if (cpu_rdata[3] !== 0) $fatal(1, "EASC read set activity");
+        cpu_read = 0;
+        cycle(32'h50f14806, `PB030_EASC, 2'b10);
+        cpu_read = 1;
+        cycle(32'h50f96400, `PB030_JAWS, 2'b10);
+        if (cpu_rdata[3] !== 1) $fatal(1, "EASC write missed by Ponti");
+        cpu_read = 0;
+        cpu_wdata = 32'h54000000;
+        cycle(32'h50f96400, `PB030_JAWS, 2'b10);
+        cpu_read = 1;
+        cycle(32'h50f96400, `PB030_JAWS, 2'b10);
+        if (cpu_rdata !== 32'h54545454) $fatal(1, "Ponti activity clear");
         $display("PASS PowerBook model settings, maps, overlay, SDRAM halves, lanes and interrupts");
         $finish;
     end

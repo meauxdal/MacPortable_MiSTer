@@ -75,6 +75,10 @@ module tb_pb140_pmu;
         wait (!via_rdata[1]);
         store(0, 8'h04);
         wait (via_rdata[1]);
+        // Observe the first firmware countdown after CPU release.
+        wait (pmu.mcu.cpu_ram_wr && pmu.mcu.cpu_ram_addr == 8'h25);
+        if (pmu.mcu.dout !== 8'h5a)
+            $fatal(1, "Unexpected first PMU countdown value %h", pmu.mcu.dout);
         $display("PASS PMU v%0d halt/reset release and request/acknowledge exchange", use_v3 ? 3 : 2);
         $finish;
     end
