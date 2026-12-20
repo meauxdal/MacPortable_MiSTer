@@ -15,6 +15,7 @@ module tb_pb160_trace;
     pb160_trace #(.SAMPLE_BITS(7)) dut (
         .clk(clk), .cpu_clk(cpu_clk), .reset_n(reset_n), .mode(mode),
         .opcode_pc(opcode_pc), .halted(halted), .pmu_halt_n(1'b1),
+        .debug_d6(32'h12345678), .debug_d7(32'h89abcdef),
         .pmreq_n(1'b1), .pmack_n(1'b1), .ipl_n(3'b101), .as_n(as_n),
         .ack(ack), .io_cycle(io_cycle), .addr(addr), .read_cycle(read_cycle),
         .io_data(io_data), .disp_blank(1'b0), .scsi_irq(1'b0), .sound_irq(1'b0),
@@ -89,6 +90,18 @@ module tb_pb160_trace;
             end
             de = 0;
         end
+        mode = 1;
+        vblank_n = 0;
+        opcode_pc = 32'h408ba0aa;
+        repeat (90) @(negedge clk);
+        if (dut.rows[0] !== 128'h408ba0aa_12345678_89abcdef_beba0003)
+            $fatal(1, "monitor registers %h", dut.rows[0]);
+        opcode_pc = 32'h408b9a14;
+        repeat (90) @(negedge clk);
+        if (dut.rows[0][95:32] !== 64'h12345678_89abcdef) $fatal(1, "monitor dispatch");
+        opcode_pc = 32'h408bd420;
+        repeat (90) @(negedge clk);
+        if (dut.rows[0][95:32] !== newest[95:32]) $fatal(1, "normal address trace");
         reset_n = 0;
         @(negedge clk);
         if (dut.rows[0] !== 0 || dut.rows[1] !== 0) $fatal(1, "reset history");

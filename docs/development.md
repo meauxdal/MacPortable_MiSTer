@@ -87,7 +87,9 @@ Rows run newest to oldest at about 168 ms per sample. Each row has four hexadeci
 | 3 | Last acknowledged I/O address, excluding memory and framebuffer transfers |
 | 4 | `DDHPFNNN` as decoded below |
 
-`DD` is the byte read or written at the address in group 3. The following three digits contain flags, with bits listed from high to low.
+For E33B2724 serial monitor PCs `408B98EA–408B98F4`, `408B9A10–408B9AB2` and `408BA0A0–408BA0CE`, groups 2 and 3 instead show live **D6 and D7**. The ROM uses D6 and the low word of D7 in its diagnostic report. These samples are taken during polling, so earlier register values may have changed.
+
+`DD` is the last acknowledged I/O byte even when the address is hidden. The following three digits contain flags, with bits listed from high to low.
 
 | Digit | Bit 3 | Bit 2 | Bit 1 | Bit 0 |
 | --- | --- | --- | --- | --- |

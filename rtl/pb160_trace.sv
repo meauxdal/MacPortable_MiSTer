@@ -10,6 +10,7 @@ module pb160_trace #(
     input wire clk, cpu_clk, reset_n,
     input wire [1:0] mode, // off, live, hold
     input wire [31:0] opcode_pc,
+    input wire [31:0] debug_d6, debug_d7,
     input wire halted, pmu_halt_n, pmreq_n, pmack_n,
     input wire [2:0] ipl_n,
     input wire as_n, ack, io_cycle,
@@ -26,11 +27,13 @@ module pb160_trace #(
     // until the next sample, well past the toggle synchronizer delay.
     reg [SAMPLE_BITS-1:0] divider = 0;
     reg [32:0] cpu_sample = 0;
+    reg [63:0] registers = 0;
     reg toggle = 0;
     always @(posedge cpu_clk) begin
         divider <= divider + 1'b1;
         if (&divider) begin
             cpu_sample <= {halted, opcode_pc};
+            registers <= {debug_d6, debug_d7};
             toggle <= !toggle;
         end
     end
@@ -41,6 +44,11 @@ module pb160_trace #(
     reg [31:0] io_addr;
     reg [7:0] data;
     wire transfer = !as_n && ack;
+    // E33B2724 serial monitor: show the test result instead of two
+    // addresses that mostly repeat the SCC receive-status register.
+    wire monitor_poll = (cpu_sample[31:0] >= 32'h408b98ea && cpu_sample[31:0] <= 32'h408b98f4) ||
+                        (cpu_sample[31:0] >= 32'h408b9a10 && cpu_sample[31:0] <= 32'h408b9ab2) ||
+                        (cpu_sample[31:0] >= 32'h408ba0a0 && cpu_sample[31:0] <= 32'h408ba0ce);
     reg [127:0] pending;
     reg ready;
     reg [127:0] rows [0:3];
@@ -69,7 +77,7 @@ module pb160_trace #(
             // Change displayed rows only during vertical blanking.
             if (mode == 2) ready <= 0;
             else if (seen != sync[1]) begin
-                pending <= {cpu_sample[31:0], addr, io_addr, data,
+                pending <= {cpu_sample[31:0], monitor_poll ? registers : {addr, io_addr}, data,
                             cpu_sample[32], !pmu_halt_n, pmreq_n, pmack_n,
                             !as_n, ~ipl_n, io_read, disp_blank, scsi_irq, sound_irq, count};
                 ready <= 1;
