@@ -13,26 +13,33 @@ module tb_pb160_cpu;
     wire as_n, rd, halted;
     wire [31:0] opcode_pc, debug_d6, debug_d7;
     wire [24:0] debug_trap;
+    wire [63:0] debug_berr_frame;
+    reg [63:0] fault_sample;
     reg [56:0] trap_sample = 0;
-    reg test_trap = 0;
-    always @(posedge fast) if (debug_trap[24])
+    reg test_trap = 0, test_fault = 0;
+    wire fault = test_fault && !as_n && rd && addr == 32'hf9000000;
+    always @(posedge fast) if (debug_trap[24]) begin
         trap_sample <= {debug_trap, opcode_pc};
+        if (debug_trap[23:16] == 2) fault_sample <= debug_berr_frame;
+    end
     pb030_cpu #(.SPLIT_CLOCK(1), .WITH_FPU(0)) dut (
         .clk(board), .fast_clk(fast), .kernel_clk(kernel), .clock_id({1'b0, !econo}),
         .opcode_pc(opcode_pc), .halted(halted),
         .debug_d6(debug_d6), .debug_d7(debug_d7), .debug_trap(debug_trap),
+        .debug_berr_frame(debug_berr_frame),
         .fpu_present(1'b0), .reset_n(reset_n), .halt_n(halt_n),
         .addr(addr), .as_n(as_n), .ds_n(), .read_cycle(rd), .fc(), .size(),
-        .wdata(wdata), .rdata(rdata), .dsack_n(as_n ? 2'b11 : 2'b00),
-        .berr(1'b0), .ipl_n(3'd7), .cache_disable(1'b0), .peripheral_reset_n()
+        .wdata(wdata), .rdata(rdata), .dsack_n(as_n || fault ? 2'b11 : 2'b00),
+        .berr(fault), .ipl_n(3'd7), .cache_disable(1'b0), .peripheral_reset_n()
     );
 
     // Set D6/D7, then MOVEQ #42,D0 / MOVE.L D0,($2000).W / BRA.S *
     always @* case (addr[31:2])
         0: rdata = 32'h00008000;
         1: rdata = 32'h00001000;
-        'h400: rdata = 32'h7c347e81;
-        'h401: rdata = 32'h702a21c0;
+        2: rdata = 32'h0000100c;
+        'h400: rdata = test_fault ? 32'h2039f900 : 32'h7c347e81;
+        'h401: rdata = test_fault ? 32'h00004e71 : 32'h702a21c0;
         'h402: rdata = test_trap ? 32'h20004e40 : 32'h200060fe;
         'h20: rdata = 32'h0000100c; // TRAP #0 vector
         'h403: rdata = 32'h60fe4e71;
@@ -42,7 +49,7 @@ module tb_pb160_cpu;
     reg prev = 0;
     always @(posedge board) if (!as_n && !rd) begin
         if (addr == 'h2000 && wdata == 42) writes <= writes + 1;
-        else if (!test_trap || addr < 'h7ff8 || addr >= 'h8000)
+        else if (!test_trap || addr < (test_fault ? 'h7fa4 : 'h7ff8) || addr >= 'h8000)
             $fatal(1, "write %h=%h", addr, wdata);
     end
     always @(posedge dut.clk_k) edges <= edges + 1;
@@ -85,7 +92,17 @@ module tb_pb160_cpu;
             $fatal(1, "TRAP #0 sample %h", trap_sample);
         if (debug_d6 !== 32'h34 || debug_d7 !== 32'hffffff81)
             $fatal(1, "D6/D7 trace %h %h", debug_d6, debug_d7);
-        $display("PASS PB160 split clock, HALT, Econo and reset program");
+        // MOVE.L ($F9000000).L,D0 followed by NOP. The live opcode
+        // can already be the NOP when the kernel takes vector 2.
+        reset_n = 0;
+        test_fault = 1;
+        check_rate(64,64);
+        reset_n = 1;
+        check_rate(1024,1024);
+        if (halted || opcode_pc !== 32'h100c || trap_sample[56:48] !== 9'h102 ||
+            trap_sample[31:0] !== 32'h1000 || fault_sample !== 64'h2039_f9000000_0145)
+            $fatal(1, "bus error trap %h frame %h PC %h", trap_sample, fault_sample, opcode_pc);
+        $display("PASS PB160 split clock, HALT, Econo, TRAP and bus error frame");
         $finish;
     end
 endmodule

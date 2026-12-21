@@ -239,6 +239,7 @@ entity TG68KdotC_Kernel is
 		-- once per exception, interrupts included; debug_trap_vector holds its
 		-- vector address then (SE30_PLAN.md 5.12.12 item 8, the PEXC/PTRP probes)
 		debug_exc_take : out std_logic;
+		debug_berr_frame : out std_logic_vector(63 downto 0);
 		debug_opcode_pc : out std_logic_vector(31 downto 0);   -- the opcode's address (the PC an F-line stacks)
 		debug_pmmu_brief : out std_logic_vector(15 downto 0);
 -- DEBUG: Address computation diagnosis
@@ -13208,6 +13209,7 @@ debug_trap_1111 <= '1' when trap_1111='1' else '0';
 debug_trapmake <= '1' when trapmake='1' else '0';
 debug_exc_take <= '1' when micro_state = trap3 and clkena_lw = '1' else '0';
 debug_opcode_pc <= opcode_pc;
+debug_berr_frame <= berr_opcode_saved & berr_fault_addr & berr_ssw;
 debug_pmmu_brief <= pmmu_brief;
 
 -- DEBUG: Address computation diagnosis

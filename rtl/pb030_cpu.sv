@@ -30,12 +30,14 @@ module pb030_cpu #(
     output wire [31:0] opcode_pc,
     output wire [31:0] debug_d6, debug_d7,
     output wire [24:0] debug_trap,
+    output wire [63:0] debug_berr_frame,
     output wire        halted,
     output wire        peripheral_reset_n
 );
 `ifdef SIM_LEGACY_68000
     // The legacy-only Verilator harness can run without GHDL.
     assign {addr, fc, size, wdata} = 0;
+    assign debug_berr_frame = 0;
     assign {opcode_pc, debug_d6, debug_d7, debug_trap, halted} = 0;
     assign {as_n, ds_n, read_cycle, peripheral_reset_n} = 4'b1111;
 `else
@@ -154,6 +156,7 @@ module pb030_cpu #(
         .ipl_n(ipl_sync), .cdis(cache_disable), .coff(2'b00), .pace_en(1'b1), .post_en(1'b0),
         .xc_en(1'b0), .xc_flush(1'b0), .xc_big(1'b0), .dbg_xc(),
         .reset_out_n(core_reset_out), .halted(halted),
+        .dbg_berr_frame(debug_berr_frame),
         .dbg_d6(debug_d6), .dbg_d7(debug_d7), .dbg_trg(), .dbg_exc(debug_exception), .dbg_pace(), .dbg_wrap(),
         .dbg_cache(), .dbg_mmuf(), .dbg_rpr(), .dbg_rpk(), .dbg_jtp(), .dbg_jte()
     );

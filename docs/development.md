@@ -95,8 +95,13 @@ When the newest sample is in that monitor and the trace has seen a diagnostic en
 | --- | --- | --- | --- | --- |
 | 3 | First recognized handler PC | Entry D6 | Entry D7 | Previous opcode PC |
 | 4 | `EEvvoooo` (vector byte and opcode) | Exception PC | Exception D6 | Exception D7 |
+| 4 for bus errors | `EB02oooo` (saved opcode) | Exception PC | Fault address | Route flags (upper word), special status word (lower word) |
 
 Row 3 captures the first matching error handler, tone or monitor entry listed in `rtl/pb160_trace.sv`. Row 4 records the last CPU exception up to that point, including interrupts. It is zero if none was observed. An earlier exception can be unrelated to the failure.
+
+On E33B2724, route `0001` means the CPU reached the default vector 2 stub at `408026F0`. Route `0003` means it subsequently reached the store to `$AF0` at `40802786`. The stub calls `408026A0`, which subtracts the stub base from the return address and shifts right once to produce error code 1. Route `0000` means neither sequence was observed. These flags track opcode PCs, not completed writes.
+
+Older `EE02` captures use the live opcode, which can already read `4E71` when a different instruction faults. The split-clock regression injects a read error on `MOVE.L` and checks the saved opcode, fault address and status word.
 
 `DD` is the last acknowledged I/O byte even when the address is hidden. The following three digits contain flags, with bits listed from high to low.
 

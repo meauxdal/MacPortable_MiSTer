@@ -18,6 +18,7 @@ module tb_pb160_trace;
         .clk(clk), .cpu_clk(cpu_clk), .reset_n(reset_n), .mode(mode),
         .opcode_pc(opcode_pc), .halted(halted), .pmu_halt_n(1'b1),
         .debug_d6(d6), .debug_d7(d7), .debug_trap(debug_trap),
+        .debug_berr_frame(64'h2039_f9000000_0145),
         .pmreq_n(1'b1), .pmack_n(1'b1), .ipl_n(3'b101), .as_n(as_n),
         .ack(ack), .io_cycle(io_cycle), .addr(addr), .read_cycle(read_cycle),
         .io_data(io_data), .disp_blank(1'b0), .scsi_irq(1'b0), .sound_irq(1'b0),
@@ -139,7 +140,27 @@ module tb_pb160_trace;
         repeat (3) @(negedge clk);
         if (dut.captured || dut.show_history || dut.trap_row !== 0) $fatal(1, "reset snapshot");
         if (dut.rows[0] !== 0 || dut.rows[1] !== 0) $fatal(1, "reset history");
-        $display("PASS PB160 trace sampling, ACK, live/hold, raster and reset");
+        @(negedge cpu_clk);
+        reset_n = 1;
+        opcode_pc = 32'h3f4e;
+        debug_trap = {1'b1, 8'h02, 16'h4e71};
+        @(negedge cpu_clk);
+        debug_trap = 0;
+        opcode_pc = 32'h40802786;
+        @(negedge cpu_clk);
+        if (dut.trap_row !== 128'heb022039_00003f4e_f9000000_00000145)
+            $fatal(1, "unrouted bus error %h", dut.trap_row);
+        opcode_pc = 32'h408026f0;
+        @(negedge cpu_clk);
+        opcode_pc = 32'h40802786;
+        @(negedge cpu_clk);
+        opcode_pc = 32'h40802310;
+        @(negedge cpu_clk);
+        debug_trap = {1'b1, 8'h19, 16'hffff};
+        @(negedge cpu_clk);
+        if (dut.trap_row !== 128'heb022039_00003f4e_f9000000_00030145)
+            $fatal(1, "routed bus error %h", dut.trap_row);
+        $display("PASS PB160 trace sampling, ACK, live/hold, raster, reset and bus error");
         $finish;
     end
 endmodule

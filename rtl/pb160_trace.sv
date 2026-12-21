@@ -12,6 +12,7 @@ module pb160_trace #(
     input wire [31:0] opcode_pc,
     input wire [31:0] debug_d6, debug_d7,
     input wire [24:0] debug_trap, // taken, vector, opcode
+    input wire [63:0] debug_berr_frame, // saved opcode, fault address, SSW
     input wire halted, pmu_halt_n, pmreq_n, pmack_n,
     input wire [2:0] ipl_n,
     input wire as_n, ack, io_cycle,
@@ -40,8 +41,18 @@ module pb160_trace #(
             trap_row <= 0;
         end else if (!captured) begin
             previous_pc <= opcode_pc;
-            if (debug_trap[24])
-                trap_row <= {8'hee, debug_trap[23:0], opcode_pc, debug_d6, debug_d7};
+            if (debug_trap[24]) begin
+                // At vector 2 the live opcode can already be a NOP.
+                if (debug_trap[23:16] == 2)
+                    trap_row <= {16'heb02, debug_berr_frame[63:48], opcode_pc,
+                                 debug_berr_frame[47:16], 16'b0, debug_berr_frame[15:0]};
+                else
+                    trap_row <= {8'hee, debug_trap[23:0], opcode_pc, debug_d6, debug_d7};
+            end else if (trap_row[127:120] == 8'heb) begin
+                // E33B2724 default bus-error stub and subsequent SysErr store.
+                if (opcode_pc == 32'h408026f0) trap_row[16] <= 1;
+                if (opcode_pc == 32'h40802786 && trap_row[16]) trap_row[17] <= 1;
+            end
             if (handler) begin
                 entry_row <= {opcode_pc, debug_d6, debug_d7, previous_pc};
                 captured <= 1;

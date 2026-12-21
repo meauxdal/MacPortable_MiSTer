@@ -124,10 +124,12 @@ module pb030_board #(
     );
     wire [31:0] opcode_pc, debug_d6, debug_d7;
     wire [24:0] debug_trap;
+    wire [63:0] debug_berr_frame;
     wire halted;
     pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .SPLIT_CLOCK(SPLIT_CLOCK), .WITH_FPU(WITH_FPU)) cpu (
         .opcode_pc(opcode_pc), .halted(halted),
         .debug_d6(debug_d6), .debug_d7(debug_d7), .debug_trap(debug_trap),
+        .debug_berr_frame(debug_berr_frame),
         .clk(clk), .fast_clk(cpu_clk), .kernel_clk(kernel_clk), .clock_id(cpu_clock_id), .fpu_present(fpu_present),
         .reset_n(cpu_reset_n), .halt_n(pmu_halt_n),
         .addr(addr), .as_n(as_n), .ds_n(ds_n), .read_cycle(read_cycle), .fc(fc), .size(size),
@@ -235,6 +237,7 @@ module pb030_board #(
                 .clk(clk), .cpu_clk(cpu_clk), .reset_n(cpu_reset_n), .mode(trace_mode),
                 .opcode_pc(opcode_pc), .halted(halted), .pmu_halt_n(pmu_halt_n),
                 .debug_d6(debug_d6), .debug_d7(debug_d7), .debug_trap(debug_trap),
+                .debug_berr_frame(debug_berr_frame),
                 .pmreq_n(pmreq_n), .pmack_n(pmack_n), .ipl_n(ipl_n), .as_n(as_n),
                 .ack(dsack_n != 2'b11), .io_cycle(!memory && !display),
                 .addr(addr), .read_cycle(read_cycle), .io_data(read_cycle ? rdata[31:24] : register_wdata),
