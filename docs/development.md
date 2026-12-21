@@ -87,7 +87,16 @@ Rows run newest to oldest at about 168 ms per sample. Each row has four hexadeci
 | 3 | Last acknowledged I/O address, excluding memory and framebuffer transfers |
 | 4 | `DDHPFNNN` as decoded below |
 
-For E33B2724 serial monitor PCs `408B98EA–408B98F4`, `408B9A10–408B9AB2` and `408BA0A0–408BA0CE`, groups 2 and 3 instead show live **D6 and D7**. The ROM uses D6 and the low word of D7 in its diagnostic report. These samples are taken during polling, so earlier register values may have changed.
+For E33B2724 serial monitor PCs `408B98EA–408B98F4`, `408B9A10–408B9AB2` and `408BA0A0–408BA0CE`, groups 2 and 3 instead show live **D6 and D7**. The tone generator reuses D6, so the live value can differ from the original diagnostic result.
+
+When the newest sample is in that monitor and the trace has seen a diagnostic entry since reset, the bottom two rows show saved state. Capture runs even with the overlay off.
+
+| Row | Group 1 | Group 2 | Group 3 | Group 4 |
+| --- | --- | --- | --- | --- |
+| 3 | First recognized handler PC | Entry D6 | Entry D7 | Previous opcode PC |
+| 4 | `EEvvoooo` (vector byte and opcode) | Exception PC | Exception D6 | Exception D7 |
+
+Row 3 captures the first matching error handler, tone or monitor entry listed in `rtl/pb160_trace.sv`. Row 4 records the last CPU exception up to that point, including interrupts. It is zero if none was observed. An earlier exception can be unrelated to the failure.
 
 `DD` is the last acknowledged I/O byte even when the address is hidden. The following three digits contain flags, with bits listed from high to low.
 

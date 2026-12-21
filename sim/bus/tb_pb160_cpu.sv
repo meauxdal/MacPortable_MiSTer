@@ -12,10 +12,15 @@ module tb_pb160_cpu;
     reg [31:0] rdata;
     wire as_n, rd, halted;
     wire [31:0] opcode_pc, debug_d6, debug_d7;
+    wire [24:0] debug_trap;
+    reg [56:0] trap_sample = 0;
+    reg test_trap = 0;
+    always @(posedge fast) if (debug_trap[24])
+        trap_sample <= {debug_trap, opcode_pc};
     pb030_cpu #(.SPLIT_CLOCK(1), .WITH_FPU(0)) dut (
         .clk(board), .fast_clk(fast), .kernel_clk(kernel), .clock_id({1'b0, !econo}),
         .opcode_pc(opcode_pc), .halted(halted),
-        .debug_d6(debug_d6), .debug_d7(debug_d7),
+        .debug_d6(debug_d6), .debug_d7(debug_d7), .debug_trap(debug_trap),
         .fpu_present(1'b0), .reset_n(reset_n), .halt_n(halt_n),
         .addr(addr), .as_n(as_n), .ds_n(), .read_cycle(rd), .fc(), .size(),
         .wdata(wdata), .rdata(rdata), .dsack_n(as_n ? 2'b11 : 2'b00),
@@ -28,14 +33,17 @@ module tb_pb160_cpu;
         1: rdata = 32'h00001000;
         'h400: rdata = 32'h7c347e81;
         'h401: rdata = 32'h702a21c0;
-        'h402: rdata = 32'h200060fe;
+        'h402: rdata = test_trap ? 32'h20004e40 : 32'h200060fe;
+        'h20: rdata = 32'h0000100c; // TRAP #0 vector
+        'h403: rdata = 32'h60fe4e71;
         default: rdata = 32'h4e714e71;
     endcase
     integer writes = 0, edges = 0, starts = 0;
     reg prev = 0;
     always @(posedge board) if (!as_n && !rd) begin
-        if (addr !== 'h2000 || wdata !== 42) $fatal(1, "write %h=%h", addr, wdata);
-        writes <= writes + 1;
+        if (addr == 'h2000 && wdata == 42) writes <= writes + 1;
+        else if (!test_trap || addr < 'h7ff8 || addr >= 'h8000)
+            $fatal(1, "write %h=%h", addr, wdata);
     end
     always @(posedge dut.clk_k) edges <= edges + 1;
     always @(posedge fast) begin
@@ -64,13 +72,17 @@ module tb_pb160_cpu;
         halt_n = 1;
         check_rate(15625,9792);
         if (writes != 1) $fatal(1, "expected one Econo write, got %d", writes);
+        if (halted || opcode_pc !== 32'h100a) $fatal(1, "Econo BRA PC %h", opcode_pc);
         reset_n = 0;
+        test_trap = 1;
         econo = 0;
         check_rate(64,64);
         reset_n = 1;
         check_rate(1024,1024);
         if (writes != 2) $fatal(1, "expected second write at full speed");
-        if (halted || opcode_pc !== 32'h100a) $fatal(1, "BRA loop PC %h halted=%b", opcode_pc, halted);
+        if (halted || opcode_pc !== 32'h100c) $fatal(1, "BRA loop PC %h halted=%b", opcode_pc, halted);
+        if (trap_sample !== {1'b1, 8'h20, 16'h4e40, 32'h100a})
+            $fatal(1, "TRAP #0 sample %h", trap_sample);
         if (debug_d6 !== 32'h34 || debug_d7 !== 32'hffffff81)
             $fatal(1, "D6/D7 trace %h %h", debug_d6, debug_d7);
         $display("PASS PB160 split clock, HALT, Econo and reset program");

@@ -11,6 +11,7 @@ module pb160_trace #(
     input wire [1:0] mode, // off, live, hold
     input wire [31:0] opcode_pc,
     input wire [31:0] debug_d6, debug_d7,
+    input wire [24:0] debug_trap, // taken, vector, opcode
     input wire halted, pmu_halt_n, pmreq_n, pmack_n,
     input wire [2:0] ipl_n,
     input wire as_n, ack, io_cycle,
@@ -22,18 +23,46 @@ module pb160_trace #(
     input wire [7:0] pixel,
     output wire [7:0] luma
 );
+    // The error tone uses D6 as a phase accumulator. Preserve the first
+    // E33B2724 handler before the tone or monitor can reuse the registers.
+    wire handler = opcode_pc == 32'h4084a45e || opcode_pc == 32'h4084a468 ||
+                   opcode_pc == 32'h4084a512 || opcode_pc == 32'h4084a54a ||
+                   opcode_pc == 32'h4084a574 || opcode_pc == 32'h40802310 ||
+                   opcode_pc == 32'h40845c64 || opcode_pc == 32'h408b986c ||
+                   opcode_pc == 32'h408b987e;
+    reg [31:0] previous_pc;
+    reg [127:0] entry_row, trap_row;
+    reg captured;
+    always @(posedge cpu_clk) begin
+        if (!reset_n) begin
+            previous_pc <= 0;
+            captured <= 0;
+            trap_row <= 0;
+        end else if (!captured) begin
+            previous_pc <= opcode_pc;
+            if (debug_trap[24])
+                trap_row <= {8'hee, debug_trap[23:0], opcode_pc, debug_d6, debug_d7};
+            if (handler) begin
+                entry_row <= {opcode_pc, debug_d6, debug_d7, previous_pc};
+                captured <= 1;
+            end
+        end
+    end
+
     // The kernel can be gated and its instruction fetches can hit cache.
     // Sample its opcode PC on the ungated CPU bus clock. Hold the bundle
     // until the next sample, well past the toggle synchronizer delay.
     reg [SAMPLE_BITS-1:0] divider = 0;
     reg [32:0] cpu_sample = 0;
     reg [63:0] registers = 0;
+    reg captured_sample = 0;
     reg toggle = 0;
     always @(posedge cpu_clk) begin
         divider <= divider + 1'b1;
         if (&divider) begin
             cpu_sample <= {halted, opcode_pc};
             registers <= {debug_d6, debug_d7};
+            captured_sample <= captured; // rows are stable through reset
             toggle <= !toggle;
         end
     end
@@ -50,7 +79,7 @@ module pb160_trace #(
                         (cpu_sample[31:0] >= 32'h408b9a10 && cpu_sample[31:0] <= 32'h408b9ab2) ||
                         (cpu_sample[31:0] >= 32'h408ba0a0 && cpu_sample[31:0] <= 32'h408ba0ce);
     reg [127:0] pending;
-    reg ready;
+    reg ready, pending_history, show_history;
     reg [127:0] rows [0:3];
     integer i;
     always @(posedge clk) begin
@@ -63,6 +92,7 @@ module pb160_trace #(
             data <= 0;
             io_read <= 0;
             ready <= 0;
+            show_history <= 0;
             for (i = 0; i < 4; i = i + 1) rows[i] <= 0;
         end else begin
             if (transfer && !prev_ack) begin
@@ -77,6 +107,7 @@ module pb160_trace #(
             // Change displayed rows only during vertical blanking.
             if (mode == 2) ready <= 0;
             else if (seen != sync[1]) begin
+                pending_history <= monitor_poll && captured_sample;
                 pending <= {cpu_sample[31:0], monitor_poll ? registers : {addr, io_addr}, data,
                             cpu_sample[32], !pmu_halt_n, pmreq_n, pmack_n,
                             !as_n, ~ipl_n, io_read, disp_blank, scsi_irq, sound_irq, count};
@@ -84,6 +115,7 @@ module pb160_trace #(
             end else if (!vblank_n && ready) begin
                 for (i = 1; i < 4; i = i + 1) rows[i] <= rows[i-1];
                 rows[0] <= pending;
+                show_history <= pending_history;
                 ready <= 0;
             end
         end
@@ -102,7 +134,10 @@ module pb160_trace #(
         if (!de) begin
             dx <= 0;
             cell_x <= 0;
-            line <= rows[y[6:5]];
+            if (show_history && y[6])
+                line <= y[5] ? trap_row : entry_row;
+            else
+                line <= rows[y[6:5]];
         end else begin
             dx <= dx + 1'b1;
             if (&dx) begin

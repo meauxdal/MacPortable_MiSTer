@@ -11,11 +11,13 @@ module tb_pb160_trace;
     reg [31:0] opcode_pc = 32'h40889ad4, addr = 32'h50f02000;
     reg as_n = 1, ack = 0, io_cycle = 1, read_cycle = 1, halted = 0;
     reg [7:0] io_data = 8'h26;
+    reg [24:0] debug_trap = 0;
+    reg [31:0] d6 = 32'h12345678, d7 = 32'h89abcdef;
     wire [7:0] luma;
     pb160_trace #(.SAMPLE_BITS(7)) dut (
         .clk(clk), .cpu_clk(cpu_clk), .reset_n(reset_n), .mode(mode),
         .opcode_pc(opcode_pc), .halted(halted), .pmu_halt_n(1'b1),
-        .debug_d6(32'h12345678), .debug_d7(32'h89abcdef),
+        .debug_d6(d6), .debug_d7(d7), .debug_trap(debug_trap),
         .pmreq_n(1'b1), .pmack_n(1'b1), .ipl_n(3'b101), .as_n(as_n),
         .ack(ack), .io_cycle(io_cycle), .addr(addr), .read_cycle(read_cycle),
         .io_data(io_data), .disp_blank(1'b0), .scsi_irq(1'b0), .sound_irq(1'b0),
@@ -102,8 +104,40 @@ module tb_pb160_trace;
         opcode_pc = 32'h408bd420;
         repeat (90) @(negedge clk);
         if (dut.rows[0][95:32] !== newest[95:32]) $fatal(1, "normal address trace");
+        @(negedge cpu_clk);
+        opcode_pc = 32'h40801000;
+        debug_trap = {1'b1, 8'h20, 16'h4e40};
+        @(negedge cpu_clk);
+        debug_trap = 0;
+        opcode_pc = 32'h40847074;
+        d6 = 32'h25f8;
+        d7 = 32'h01000a00;
+        @(negedge cpu_clk);
+        opcode_pc = 32'h4084a468;
+        @(negedge cpu_clk);
+        opcode_pc = 32'h40845c64;
+        d6 = 32'h74a0f10b;
+        d7 = 32'h00020000;
+        debug_trap = {1'b1, 8'h19, 16'hffff};
+        @(negedge cpu_clk);
+        debug_trap = 0;
+        opcode_pc = 32'h408b9ab2;
+        repeat (100) @(negedge clk);
+        mode = 2;
+        vblank_n = 1;
+        for (y = 0; y <= 96; y++) begin
+            repeat (4) @(negedge clk);
+            if (y == 64 && dut.line !== 128'h4084a468_000025f8_01000a00_40847074)
+                $fatal(1, "first handler %h", dut.line);
+            if (y == 96 && dut.line !== 128'hee204e40_40801000_12345678_89abcdef)
+                $fatal(1, "last trap %h", dut.line);
+            de = 1;
+            @(negedge clk);
+            de = 0;
+        end
         reset_n = 0;
-        @(negedge clk);
+        repeat (3) @(negedge clk);
+        if (dut.captured || dut.show_history || dut.trap_row !== 0) $fatal(1, "reset snapshot");
         if (dut.rows[0] !== 0 || dut.rows[1] !== 0) $fatal(1, "reset history");
         $display("PASS PB160 trace sampling, ACK, live/hold, raster and reset");
         $finish;

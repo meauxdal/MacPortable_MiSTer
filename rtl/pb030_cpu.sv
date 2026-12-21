@@ -29,13 +29,14 @@ module pb030_cpu #(
     input  wire        cache_disable,
     output wire [31:0] opcode_pc,
     output wire [31:0] debug_d6, debug_d7,
+    output wire [24:0] debug_trap,
     output wire        halted,
     output wire        peripheral_reset_n
 );
 `ifdef SIM_LEGACY_68000
     // The legacy-only Verilator harness can run without GHDL.
     assign {addr, fc, size, wdata} = 0;
-    assign {opcode_pc, debug_d6, debug_d7, halted} = 0;
+    assign {opcode_pc, debug_d6, debug_d7, debug_trap, halted} = 0;
     assign {as_n, ds_n, read_cycle, peripheral_reset_n} = 4'b1111;
 `else
     wire [31:0] core_addr, core_wdata, fpu_rdata;
@@ -142,7 +143,7 @@ module pb030_cpu #(
 
     // Fewer cached translations save logic while retaining the page walker.
     wire [56:0] debug_exception;
-    assign opcode_pc = debug_exception[31:0];
+    assign {debug_trap, opcode_pc} = debug_exception;
     tg68k #(.ATC_ENTRIES(8), .KCLK(SPLIT_CLOCK)) cpu (
         .clk(fast_clk), .clk_k(clk_k), .phi1(phi1), .phi2(phi2),
         .reset_n(reset_sync[1]), .ecs(), .cpu_addr(core_addr), .cpu_as_n(core_as_n), .cpu_ds_n(core_ds_n),
