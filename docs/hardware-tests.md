@@ -7,10 +7,16 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## PowerBook 160 boots, 2026-12-22
+
+- The user: “it works now, and because we were blocked here so long, it works very well already. no issues detected other than the mouse is jerky.” The RBF tag was not stated; A12 (built 20:59, after 1f64d00) is the first build with the slot E fix and is on both MiSTers.
+- Mouse Speed Divisor was 2 in this test: “it's just a bit jerkier than it is with no scaling.” The setting was not saved, so config files don't show it.
+
 ## PowerBook 160 boot trace, 2026-12-22
 
 - The 160 still stops at the gray screen in the ROM's serial monitor. RBF tag not stated; the bus error row format needs 9cbbfca or later (A10). [Capture](hw/160-trace-20261222.webp), taken 19:11:44.
 - Row 3: `40802310 00000001 0000000F 40802826`. Row 4: `EB02177C 00003F4E FEE00021 00030115`.
+- A11 at 20:38:40 shows the same rows 3 and 4. Its build started at 19:43, before the slot E fix (1f64d00) was in the files, so it does not test that fix.
 
 ## System 7 boots stall; phantom disk gone (reported 2026-12-05)
 
