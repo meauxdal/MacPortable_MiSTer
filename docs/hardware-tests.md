@@ -9,7 +9,7 @@ The user runs the same two tests every time unless noted:
 
 ## Mouse after the lost-count fix, 2026-12-23
 
-- The user: “mouse is working well.” Core, RBF tag and mouse speed setting not stated; PowerBook 160 A13 (built 2026-12-22 22:19) is the first build with 70ea8cf and dd5d164.
+- The user: “mouse is working well.” Tested on the PowerBook 160 only; the 140 and Portable are untested. RBF tag and mouse speed setting not stated; A13 (built 2026-12-22 22:19) is the first build with 70ea8cf and dd5d164.
 
 ## PowerBook 160 boots, 2026-12-22
 
