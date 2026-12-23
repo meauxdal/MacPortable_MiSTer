@@ -42,7 +42,7 @@ module adb_bus
 
 	input  wire [10:0] ps2_key,
 	input  wire [24:0] ps2_mouse,
-	input  wire  [5:0] mouseDivQuarters, // OSD divisor in quarters
+	input  wire  [1:0] mouseSpeed, // OSD: 0 normal, 1 /2, 2 /4, 3 /8
 
 	output reg         capslock = 1'b0,
 	output wire        anykey
@@ -368,8 +368,7 @@ module adb_bus
 	// -------------------------------------------------------------------
 	// mouse
 	//
-	// ADB mouse is 100 cpi vs the Plus's 180: one ADB count = 9*div/5 host
-	// counts. In units of 1/20 host count, a guest count costs 9*divQuarters.
+	// One guest count costs 1, 2, 4 or 8 host counts (OSD Mouse speed).
 	// Host deltas queue per axis and drain into mouse_x/y,
 	// except while a Talk register 0 is on its way out, or in the clock after,
 	// when mouse_talked clears the counts.
@@ -379,11 +378,10 @@ module adb_bus
 	wire [8:0] ps2_x = {ps2_mouse[4], ps2_mouse[15:8]};
 	wire [8:0] ps2_y = {ps2_mouse[5], ps2_mouse[23:16]};
 
-	wire [5:0] divq = (mouseDivQuarters == 0) ? 6'd4 : mouseDivQuarters;
-	wire signed [17:0] unit = $signed({12'd0, divq}) * 18'sd9;
-	wire signed [17:0] add_x = mouse_strobe ? $signed(ps2_x) * 18'sd20 : 18'sd0;
-	wire signed [17:0] add_y = mouse_strobe ? -($signed(ps2_y) * 18'sd20) : 18'sd0;
-	reg  signed [17:0] bx, by;
+	wire signed [11:0] unit = 12'sd1 <<< mouseSpeed;
+	wire signed [11:0] add_x = mouse_strobe ? $signed(ps2_x) : 12'sd0;
+	wire signed [11:0] add_y = mouse_strobe ? -$signed(ps2_y) : 12'sd0;
+	reg  signed [11:0] bx, by;
 
 	wire mouse_busy = mouse_talked || tgt_mouse && tgt_reg == 2'd0 &&
 	                  (state == S_STOP_LOW || state == S_TALK_WAIT ||
@@ -394,16 +392,16 @@ module adb_bus
 	wire y_dn = !mouse_busy && by <= -unit && mouse_y != 7'h40;
 
 	// saturate so a Mac that stops polling cannot wrap the backlog
-	function signed [17:0] sat(input signed [18:0] v);
-		sat = (v > 19'sd65532) ? 18'sd65532 :
-		      (v < -19'sd65532) ? -18'sd65532 : v[17:0];
+	function signed [11:0] sat(input signed [13:0] v);
+		sat = (v > 14'sd2047) ? 12'sd2047 :
+		      (v < -14'sd2047) ? -12'sd2047 : v[11:0];
 	endfunction
 
 	always @(posedge clk) begin
 		mstb <= ps2_mouse[24];
 
-		bx <= sat(bx + add_x - (x_up ? unit : 18'sd0) + (x_dn ? unit : 18'sd0));
-		by <= sat(by + add_y - (y_up ? unit : 18'sd0) + (y_dn ? unit : 18'sd0));
+		bx <= sat(bx + add_x - (x_up ? unit : 12'sd0) + (x_dn ? unit : 12'sd0));
+		by <= sat(by + add_y - (y_up ? unit : 12'sd0) + (y_dn ? unit : 12'sd0));
 		if (x_up) mouse_x <= mouse_x + 1'd1;
 		if (x_dn) mouse_x <= mouse_x - 1'd1;
 		if (y_up) mouse_y <= mouse_y + 1'd1;
@@ -428,8 +426,8 @@ module adb_bus
 		if (reset || dev_reset || mouse_flush) begin
 			mouse_x <= 7'd0;
 			mouse_y <= 7'd0;
-			bx      <= 18'sd0;
-			by      <= 18'sd0;
+			bx      <= 12'sd0;
+			by      <= 12'sd0;
 			btn_rep <= mouse_button;
 		end
 

@@ -37,7 +37,7 @@ localparam CONF_STR = {
     "P2-;",
     "P2OV,Internal floppy,Connected,Disconnected;",
     "P2-;",
-    "P2O[35:32],Mouse Speed Divisor,8,9,10,11,12,1/4,1/2,3/4,1,2,3,4,5,6,7;",
+    "P2O[49:48],Mouse speed,Normal,/2,/4,/8;",
     "P2-;",
     "P2OH,Swap Alt/Win keys,No,Yes;",
     "-;",
@@ -143,27 +143,6 @@ always @* begin
     end
 end
 
-reg [5:0] mouse_div;
-always @* begin
-    case (status[35:32])
-        4'd1: mouse_div = 6'd36;
-        4'd2: mouse_div = 6'd40;
-        4'd3: mouse_div = 6'd44;
-        4'd4: mouse_div = 6'd48;
-        4'd5: mouse_div = 6'd1;
-        4'd6: mouse_div = 6'd2;
-        4'd7: mouse_div = 6'd3;
-        4'd8: mouse_div = 6'd4;
-        4'd9: mouse_div = 6'd8;
-        4'd10: mouse_div = 6'd12;
-        4'd11: mouse_div = 6'd16;
-        4'd12: mouse_div = 6'd20;
-        4'd13: mouse_div = 6'd24;
-        4'd14: mouse_div = 6'd28;
-        default: mouse_div = 6'd32;
-    endcase
-end
-
 wire clk8, clk8_en, clk16_en;
 reg reset_n = 0;
 reg [15:0] reset_count = '1;
@@ -258,7 +237,7 @@ dataController_top storage (
     .pb030_scsi_irq(scsi_irq), .pb030_scc_irq(scc_irq), .selectASC(1'b0),
     .cpuAddrLow(15'd0), .selectPDSID(1'b0), .powerbook100(1'b0), .portableBacklit(1'b0),
     .selectNone(1'b0), .memoryDataIn(16'd0), .memoryDataOut(), .memoryLatch(1'b0),
-    .ps2_key(11'd0), .capslock(), .ps2_mouse(25'd0), .mouseDivQuarters(6'd0),
+    .ps2_key(11'd0), .capslock(), .ps2_mouse(25'd0), .mouseSpeed(2'd0),
     .serialIn(UART_RXD), .serialOut(UART_TXD), .serialCTS(UART_CTS), .serialRTS(UART_RTS),
     .pram_host_we(1'b0), .pram_host_addr(8'd0), .pram_host_din(8'd0),
     .pram_host_dout(), .pram_host_reading(1'b0), .pram_guest_wr(),
@@ -370,7 +349,7 @@ pb030_board #(.PB140_ONLY(1)) powerbook (
     .reset_n(reset_n && pll_locked && firmware_ready && !firmware_loading && pram_ready && !pram_restart),
     .auto_power(status[21]), .pmu_wr(pmu_write), .pmu_write_bank(1'b0),
     .pmu_addr(ioctl_addr[12:0]), .pmu_word(ioctl_data), .timestamp(TIMESTAMP),
-    .ps2_key(ps2_key_mac), .ps2_mouse(ps2_mouse), .mouse_div(mouse_div),
+    .ps2_key(ps2_key_mac), .ps2_mouse(ps2_mouse), .mouse_speed(status[49:48]),
     .capslock(capslock), .cpu_reset_n(), .storage_reset_n(storage_reset_n),
     .floppy_head(floppy_head), .storage_active(storage_active), .storage_target(storage_target),
     .storage_addr(storage_addr), .storage_read(storage_read), .storage_wdata(storage_wdata),

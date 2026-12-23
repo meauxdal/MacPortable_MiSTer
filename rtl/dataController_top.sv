@@ -76,7 +76,7 @@ module dataController_top(
 	 
 	// mouse:
 	input [24:0] ps2_mouse,
-input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
+input [1:0] mouseSpeed,   // see rtl/adb_bus.sv
 	
 	// serial:
 	input serialIn, 
@@ -359,7 +359,7 @@ input [5:0] mouseDivQuarters,   // see rtl/adb_bus.sv
 		.dev_n     ( adbDev_n ),
 		.ps2_key   ( ps2_key ),
 		.ps2_mouse ( ps2_mouse ),
-		.mouseDivQuarters ( mouseDivQuarters ),
+		.mouseSpeed ( mouseSpeed ),
 		.capslock  ( capslock ),
 		.anykey    ( anykey )
 	);

@@ -33,7 +33,7 @@ module pb030_board #(
     input  wire [32:0] timestamp,
     input  wire [10:0] ps2_key,
     input  wire [24:0] ps2_mouse,
-    input  wire [5:0]  mouse_div,
+    input  wire [1:0]  mouse_speed,
     output wire        capslock,
     output wire        cpu_reset_n,
     output wire        storage_reset_n,
@@ -119,7 +119,7 @@ module pb030_board #(
     );
     adb_bus adb (
         .clk(clk), .reset(!reset_n), .host_n(adb_host_n), .dev_n(adb_dev_n),
-        .ps2_key(ps2_key), .ps2_mouse(ps2_mouse), .mouseDivQuarters(mouse_div),
+        .ps2_key(ps2_key), .ps2_mouse(ps2_mouse), .mouseSpeed(mouse_speed),
         .capslock(capslock), .anykey(anykey)
     );
     wire [31:0] opcode_pc, debug_d6, debug_d7;

@@ -172,8 +172,8 @@ localparam CONF_STR = {
 	"P2O[37],Fast RAM,Off,On;",
 	`endif
 	"P2-;",
-	// Start at the default, cycle through the slow end, then wrap to fastest.
-	"P2O[35:32],Mouse Speed Divisor,8,9,10,11,12,1/4,1/2,3/4,1,2,3,4,5,6,7;",
+	// MacII and MacIIci menu; bits 35:32 held the retired divisor setting
+	"P2O[49:48],Mouse speed,Normal,/2,/4,/8;",
 	"P2-;",
 	// bit 17, not the freed bit 6: a saved "Floppy Write On" left bit 6 set
 	"P2OH,Swap Alt/Win keys,No,Yes;",
@@ -204,34 +204,11 @@ localparam CONF_STR = {
 	"h2-,Changes pending;",
 	"R0,Apply and reset;",
 
-	// The new mouse field starts at 8 without changing other saved settings.
 	"v,1;", // [optional] config version 0-99.
 	        // If CONF_STR options are changed in incompatible way, then change version number too,
 			// so all options will get default values on first start.
 	"V,v",`BUILD_DATE
 };
-
-// OSD divisor in quarters. The ADB path applies the 100/180 ratio.
-reg [5:0] mouse_div_quarters;
-always @(*) begin
-	case (status[35:32])
-		4'd1: mouse_div_quarters = 6'd36;
-		4'd2: mouse_div_quarters = 6'd40;
-		4'd3: mouse_div_quarters = 6'd44;
-		4'd4: mouse_div_quarters = 6'd48;
-		4'd5: mouse_div_quarters = 6'd1;
-		4'd6: mouse_div_quarters = 6'd2;
-		4'd7: mouse_div_quarters = 6'd3;
-		4'd8: mouse_div_quarters = 6'd4;
-		4'd9: mouse_div_quarters = 6'd8;
-		4'd10: mouse_div_quarters = 6'd12;
-		4'd11: mouse_div_quarters = 6'd16;
-		4'd12: mouse_div_quarters = 6'd20;
-		4'd13: mouse_div_quarters = 6'd24;
-		4'd14: mouse_div_quarters = 6'd28;
-		default: mouse_div_quarters = 6'd32;
-	endcase
-end
 
 // OSD items greyed out; see status_menumask below
 wire [15:0] status_menumask;
@@ -1232,7 +1209,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.ps2_key(ps2_key_mac),
 	.capslock(legacy_capslock),
 	.ps2_mouse(ps2_mouse),
-	.mouseDivQuarters(mouse_div_quarters),
+	.mouseSpeed(status[49:48]),
 	// serial uart
 	.serialIn(serialIn),
 	.serialOut(serialOut),
@@ -1530,7 +1507,7 @@ pb030_board powerbook (
 	         pb030_pram_ready && !pb030_pram_restart),
 	.auto_power(status[21]), .pmu_wr(pb030_pmu_write), .pmu_write_bank(pb030_niagara),
 	.pmu_addr(pb030_pmu_byte_addr), .pmu_word(ioctl_data), .timestamp(TIMESTAMP),
-	.ps2_key(ps2_key_mac), .ps2_mouse(ps2_mouse), .mouse_div(mouse_div_quarters),
+	.ps2_key(ps2_key_mac), .ps2_mouse(ps2_mouse), .mouse_speed(status[49:48]),
 	.capslock(pb030_capslock), .cpu_reset_n(pb030_cpu_reset_n), .storage_reset_n(pb030_storage_reset),
 	.floppy_head(pb030_floppy_head), .storage_active(pb030_storage_active),
 	.storage_target(pb030_storage_target), .storage_addr(pb030_storage_addr),

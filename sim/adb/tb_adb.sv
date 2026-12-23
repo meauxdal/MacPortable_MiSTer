@@ -18,7 +18,7 @@ module tb_adb;
 	wire        bus = host_n & dev_n;
 	reg  [10:0] ps2_key = 0;
 	reg  [24:0] ps2_mouse = 0;
-	reg  [5:0] mouse_div_quarters = 6'd4;
+	reg  [1:0] mouse_speed = 2'd0;
 	wire        capslock, anykey;
 
 	adb_bus dut
@@ -29,7 +29,7 @@ module tb_adb;
 		.dev_n     ( dev_n ),
 		.ps2_key   ( ps2_key ),
 		.ps2_mouse ( ps2_mouse ),
-		.mouseDivQuarters ( mouse_div_quarters ),
+		.mouseSpeed ( mouse_speed ),
 		.capslock  ( capslock ),
 		.anykey    ( anykey )
 	);
@@ -141,16 +141,16 @@ module tb_adb;
 		end
 	endtask
 
-	task check_mouse_scale(input [5:0] div_quarters);
+	task check_mouse_scale(input [1:0] speed);
 		reg [6:0] counts;
 		begin
 			command(8'h31); // Flush the mouse, including its fractional remainder.
-			mouse_div_quarters = div_quarters;
+			mouse_speed = speed;
 			mouse_move(-9'sd27, -9'sd27, 1'b0);
 			#10000;
 			talk(8'h3C);
-			counts = 60 / div_quarters;
-			$display("Mouse divisor %0d/4", div_quarters);
+			counts = 7'd27 >> speed;
+			$display("Mouse speed /%0d", 1 << speed);
 			check("signed ADB X and Y motion", replied && reply == {1'b1, counts, 1'b1, -counts});
 		end
 	endtask
@@ -181,45 +181,42 @@ module tb_adb;
 		talk(8'h2C);
 		check("kbd queue empty", !replied);
 
-		mouse_move(9'sd10, 9'sd0, 1'b0);  // x+10 counts, div 1: 5 ADB counts
+		mouse_move(9'sd5, 9'sd0, 1'b0);   // x+5 counts, unscaled
 		#10000;
 		talk(8'h2C);
 		check("SRQ from mouse", stop_low_us >= 250);
 		talk(8'h3C);
 		check("mouse talk R0 = $8085", replied && reply == 16'h8085);
 		talk(8'h3C);
-		check("mouse remainder < 1 count: no reply", !replied);
+		check("mouse motion sent once: no reply", !replied);
 		mouse_move(9'sd0, 9'sd0, 1'b1);   // button down
 		#10000;
 		talk(8'h3C);
 		check("mouse button down $0080", replied && reply == 16'h0080);
 
-		check_mouse_scale(6'd1);
-		check_mouse_scale(6'd2);
-		check_mouse_scale(6'd3);
-		for (int divisor = 1; divisor <= 12; divisor++)
-			check_mouse_scale(6'(4 * divisor));
+		for (int speed = 0; speed < 4; speed++)
+			check_mouse_scale(2'(speed));
 
 		command(8'h31);
-		mouse_div_quarters = 6'd3;
+		mouse_speed = 2'd1;
 		mouse_move(9'sd1, 9'sd1, 1'b0);
 		#10000;
 		talk(8'h3C);
-		check("3/4 divisor retains sub-count input", !replied);
+		check("/2 retains sub-count input", !replied);
 		mouse_move(9'sd1, 9'sd1, 1'b0);
 		#10000;
 		talk(8'h3C);
-		check("3/4 divisor reports accumulated motion", replied && reply == 16'hFF81);
+		check("/2 reports accumulated motion", replied && reply == 16'hFF81);
 
 		// Motion during a reply must all reach the next one.
 		command(8'h31);
-		mouse_div_quarters = 6'd4;
-		mouse_move(9'sd9, 9'sd0, 1'b0);
+		mouse_speed = 2'd0;
+		mouse_move(9'sd5, 9'sd0, 1'b0);
 		#10000;
 		command(8'h3C);
 		fork
 			read_reply;
-			begin #1000000; mouse_move(9'sd18, 9'sd0, 1'b0); end
+			begin #1000000; mouse_move(9'sd10, 9'sd0, 1'b0); end
 		join
 		check("reply before new motion = 5", replied && reply == 16'h8085);
 		talk(8'h3C);
