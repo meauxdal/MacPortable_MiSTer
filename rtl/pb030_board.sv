@@ -146,8 +146,7 @@ module pb030_board #(
     wire display = target == `PB030_DISPLAY && !ext_vram;
     wire gsc_reg = target == `PB030_GSC_REG;
     wire vsc_reg = target == `PB030_EXT_REG;
-    wire [1:0] vsc_page = addr[31:8] == 24'hfee0e0 ? 2'd1 :
-                          addr[31:8] == 24'hfee000 ? 2'd2 : 2'd0;
+    wire [1:0] vsc_page;
     wire vsc_irq;
     wire via_selected = target == `PB030_VIA && !as_n && !ds_n;
     wire misc_selected = target == `PB030_MISC;
@@ -202,7 +201,7 @@ module pb030_board #(
         .misc_irq(misc_irq || (niagara && vsc_irq)), .scc_irq(scc_irq), .fpu_present(1'b0), .ram_mb(ram_mb),
         .niagara(niagara),
         .clock_id(clock_id), .active_matrix(active_matrix), .overlay(), .power_cycle(power_cycle),
-        .cpu_clock_id(cpu_clock_id), .target(target), .ext_vram(ext_vram), .device_addr(device_addr),
+        .cpu_clock_id(cpu_clock_id), .target(target), .ext_vram(ext_vram), .ext_page(vsc_page), .device_addr(device_addr),
         .device_start(device_start), .byte_enable(byte_enable), .register_wdata(register_wdata),
         .device_rdata(device_rdata), .device_done(device_done), .device_error(1'b0)
     );

@@ -7,6 +7,11 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## PowerBook 160 boot trace, 2026-12-22
+
+- The 160 still stops at the gray screen in the ROM's serial monitor. RBF tag not stated; the bus error row format needs 9cbbfca or later (A10). [Capture](hw/160-trace-20261222.webp), taken 19:11:44.
+- Row 3: `40802310 00000001 0000000F 40802826`. Row 4: `EB02177C 00003F4E FEE00021 00030115`.
+
 ## System 7 boots stall; phantom disk gone (reported 2026-12-05)
 
 - Phantom disk: “the phantom disk bug is solved, it doesn't happen anymore.” The RBF tag was unspecified.

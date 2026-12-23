@@ -26,6 +26,7 @@ module tb_pb030_bus;
     reg slot_done = 0;
     integer slot_count = 0;
     wire ext_vram;
+    wire [1:0] ext_page;
     wire memory = target == `PB030_ROM || target == `PB030_RAM || ext_vram;
     wire vsc = target == `PB030_EXT_REG;
     wire [7:0] vsc_rdata;
@@ -42,7 +43,7 @@ module tb_pb030_bus;
     );
     pb030_vsc_regs vsc_regs (
         .clk(clk), .reset_n(reset_n), .write_reg(device_start && vsc && !cpu_read),
-        .read_reg(device_start && vsc && cpu_read), .page(2'd0), .monitor(3'd0),
+        .read_reg(device_start && vsc && cpu_read), .page(ext_page), .monitor(3'd0),
         .vblank_toggle(1'b0), .irq(), .timing(), .video_clk(clk), .pixel_index(8'd0), .pixel_rgb(),
         .addr(device_addr[7:0]), .data_in(register_wdata), .data_out(vsc_rdata)
     );
@@ -56,7 +57,7 @@ module tb_pb030_bus;
         .niagara(niagara),
         .ram_mb(niagara ? 4'd4 : 4'd2), .clock_id(niagara ? 2'd1 : 2'd0), .active_matrix(1'b0),
         .overlay(overlay), .power_cycle(power_cycle), .cpu_clock_id(cpu_clock_id),
-        .target(target), .ext_vram(ext_vram), .device_addr(device_addr),
+        .target(target), .ext_vram(ext_vram), .ext_page(ext_page), .device_addr(device_addr),
         .device_start(device_start), .byte_enable(byte_enable), .register_wdata(register_wdata),
         .device_rdata(memory ? memory_data : vsc ? {4{vsc_rdata}} : 32'h5a5a5a5a),
         .device_done(memory ? memory_done : device_start), .device_error(1'b0)
@@ -222,6 +223,23 @@ module tb_pb030_bus;
         cpu_read = 1;
         cycle(32'hfe0fe004, `PB030_EXT_REG, 2'b10);
         if (cpu_rdata != 32'h34343434) $fatal(1, "external sense line drive and mirror");
+        // The ROM's 24-bit map puts slot E at $FE000000, its 32-bit map
+        // at $FEE00000. All three pages must answer at both.
+        cpu_read = 0;
+        cpu_wdata = 32'h00010000;
+        cycle(32'hfe000021, `PB030_EXT_REG, 2'b10);
+        cpu_wdata = 32'h00000800;
+        cycle(32'hfe00e002, `PB030_EXT_REG, 2'b10);
+        cpu_read = 1;
+        cycle(32'hfee00021, `PB030_EXT_REG, 2'b10);
+        if (cpu_rdata != 32'h01010101) $fatal(1, "AIV3 power through 24-bit alias");
+        cycle(32'hfee0e002, `PB030_EXT_REG, 2'b10);
+        if (cpu_rdata != 32'h08080808) $fatal(1, "Ariel config through 24-bit alias");
+        cycle(32'hfe000021, `PB030_EXT_REG, 2'b10);
+        if (cpu_rdata != 32'h01010101) $fatal(1, "AIV3 24-bit read");
+        cycle(32'hfe00e002, `PB030_EXT_REG, 2'b10);
+        if (cpu_rdata != 32'h08080808) $fatal(1, "Ariel 24-bit read");
+        cycle(32'hfe000100, `PB030_NONE, 2'b11);
         cycle(32'h50fb6000, `PB030_JAWS, 2'b10);
         if (cpu_rdata != 32'h02020202) $fatal(1, "Niagara CPU speed ID");
         cpu_read = 0;

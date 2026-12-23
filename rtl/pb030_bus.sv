@@ -34,6 +34,7 @@ module pb030_bus (
     output wire [1:0]  cpu_clock_id,
     output reg  [3:0]  target,
     output wire        ext_vram,
+    output wire [1:0]  ext_page,    // VSC, Ariel, AIV3
     output wire [23:0] device_addr,
     output wire        device_start,
     output wire [3:0]  byte_enable,
@@ -51,6 +52,12 @@ module pb030_bus (
     // 64 KiB, exposed in the top 64 KiB of NuBus slot E.
     wire slot_rom = niagara && cpu_addr[31:16] == 16'hfeff;
     assign ext_vram = niagara && !cpu_space && cpu_addr[31:19] == 13'h1fc2;
+    // Slot E registers. The ROM's 24-bit map sends $E00000 to $FE000000,
+    // its 32-bit map keeps $FEE00000. Accept both.
+    wire ext_vsc = cpu_addr[31:8] == 24'hfeefe0 || cpu_addr[31:8] == 24'hfe0fe0;
+    wire ext_ariel = cpu_addr[31:8] == 24'hfee0e0 || cpu_addr[31:8] == 24'hfe00e0;
+    wire ext_aiv3 = cpu_addr[31:8] == 24'hfee000 || cpu_addr[31:8] == 24'hfe0000;
+    assign ext_page = ext_ariel ? 2'd1 : ext_aiv3 ? 2'd2 : 2'd0;
     wire legacy_io = cpu_addr[31:25] == 7'h28;
     wire niagara_io = cpu_addr[31:20] == 12'h50f || cpu_addr[31:20] == 12'h500;
     wire io_space = (niagara ? niagara_io : legacy_io) || (low && cpu_addr[23:20] == 4'hf);
@@ -100,8 +107,7 @@ module pb030_bus (
         end else if (lcd_space || ext_vram) begin
             target = `PB030_DISPLAY;
             width_ack = 2'b01;
-        end else if (niagara && (cpu_addr[31:8] == 24'hfe0fe0 || cpu_addr[31:8] == 24'hfeefe0 ||
-                                 cpu_addr[31:8] == 24'hfee0e0 || cpu_addr[31:8] == 24'hfee000)) begin
+        end else if (niagara && (ext_vsc || ext_ariel || ext_aiv3)) begin
             target = `PB030_EXT_REG;
             width_ack = 2'b10;
         end else if (io_space) begin
