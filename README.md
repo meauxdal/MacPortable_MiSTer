@@ -26,7 +26,7 @@ The OSD shows **Check** messages when a required transfer is missing or malforme
 - `MacPowerBook140.qpf` targets the 2 MiB Jaws board with the internal LCD, nominal 15.6672 MHz CPU and guest Econo mode. Output goes to `output_files_powerbook140`.
 - `MacPowerBook160.qpf` targets the 25 MHz, 4 MiB Niagara board. Start with **Video → Niagara monitor (reset)** set to **Off** for the LCD, then select **VGA** and **Apply and reset** for external scanout. Output goes to `output_files_powerbook160`. Timing closure remains open.
 
-Both standalone 030 builds are experimental. Check saved settings and remount the appropriate PRAM image after changing core names. Portable uses PRAM slot 6 and the 030 models use slot 8.
+Both standalone 030 builds are experimental. Check saved settings and remount the appropriate PRAM image after changing core names. PRAM is on host slot 2 in all three cores. Builds before December 22, 2026 used slot 6 (Portable) or 8 (030 models), so pick the PRAM image once more after updating.
 
 ## Use
 

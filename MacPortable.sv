@@ -95,10 +95,10 @@ localparam CONF_STR = {
 	"MacPortable;UART115200;",
 	`endif
 	`ifdef MAC_POWERBOOK_030
-	"S2,DSKIM*DC*,Floppy;",
+	"S6,DSKIM*DC*,Floppy;",
 	`else
-	"S2,DSKIM*DC*,Floppy 1;",
-	"S3,DSKIM*DC*,Floppy 2;",
+	"S6,DSKIM*DC*,Floppy 1;",
+	"S8,DSKIM*DC*,Floppy 2;",
 	`endif
 	// Use a fresh status bit so an old hidden option cannot lock the drive.
 	"O[36],Floppy Write Protect,Off,On;",
@@ -151,10 +151,10 @@ localparam CONF_STR = {
 	// the PMU's 128 PRAM bytes, kept across core loads (PRAM image block
 	// below);
 	`ifdef MAC_POWERBOOK_030
-	"P2SC8,NVR,68030 PowerBook PRAM image;",
+	"P2SC2,NVR,68030 PowerBook PRAM image;",
 	"P2R[42],Clear 68030 PowerBook PRAM;",
 	`else
-	"P2SC6,NVR,PRAM image;",
+	"P2SC2,NVR,PRAM image;",
 	// bit 20 has never been used: a momentary option on a bit an old saved
 	// config left set would fire at every core load
 	"P2RK,Clear PRAM and reset;",
@@ -323,11 +323,20 @@ wire pmu_disp_blank;           // the PMU's DISP BLANK/, for the 640x400 video
 // (se30_scsi's device order, not the hps_io slot order; see below)
 localparam SCSI_DEVS   = 3;
 localparam SCSI_CD_DEV = 2;
-// VDNUM: slots 0/1 SCSI disks, 2/3 floppies, 4 CD-ROM, 5 unused,
-// 6 the Portable/PB100 PRAM image, and 8 the 68030 PowerBook RTC image.
-// Slot 7 must stay empty: Main's mount notice uses bit 7 as read-only.
+// hps_io slots, in MacLC's layout, which Main's Mac code expects: 0/1 SCSI
+// disks, 2 PRAM image, 3 BlueSCSI Toolbox (unused here), 4 CD-ROM, 5 CD
+// changer (unused here), 6 internal floppy, 8 external floppy (Portable
+// only). Slot 7 must stay empty: Main's mount notice uses bit 7 as read-only.
+// Slot 8 needs a Main that sends mount notices as 16 bits.
 localparam VDNUM = 9;
-localparam VD_PB030_PRAM = 8;
+localparam VD_PRAM = 2;
+localparam VD_FLOPPY_INT = 6;
+localparam VD_FLOPPY_EXT = 8;
+
+// The Portable's PMU PRAM and the 68030 PowerBooks' RTC PRAM share slot 2.
+// Only one of them exists in a build; pb030_enable picks its side.
+wire        pb030_pram_sd_rd, pb030_pram_sd_wr;
+wire [15:0] pb030_pram_din;
 
 // the status register is controlled by the on screen display (OSD)
 wire [127:0] status;
@@ -347,7 +356,7 @@ wire           [63:0] img_size;
 wire                  img_readonly;
 
 // SCSI device index -> hps_io slot: 0 -> 0 (ID 0), 1 -> 1 (ID 1), 2 -> 4
-// (CD-ROM, ID 3); slots 2/3 are the floppies
+// (CD-ROM, ID 3)
 wire [31:0] scsi_sd_lba[SCSI_DEVS];
 wire [15:0] scsi_sd_buff_din[SCSI_DEVS];
 wire [SCSI_DEVS-1:0] scsi_sd_rd, scsi_sd_wr;
@@ -363,7 +372,7 @@ assign sd_blk_cnt[4] = scsi_sd_blk_cnt[SCSI_CD_DEV];
 assign sd_blk_cnt[5] = 6'd0;
 assign sd_blk_cnt[6] = 6'd0;
 assign sd_blk_cnt[7] = 6'd0;
-assign sd_blk_cnt[VD_PB030_PRAM] = 6'd0;
+assign sd_blk_cnt[8] = 6'd0;
 assign sd_lba[0] = scsi_sd_lba[0];
 assign sd_lba[1] = scsi_sd_lba[1];
 assign sd_lba[4] = scsi_sd_lba[SCSI_CD_DEV];
@@ -371,17 +380,18 @@ assign sd_buff_din[0] = scsi_sd_buff_din[0];
 assign sd_buff_din[1] = scsi_sd_buff_din[1];
 assign sd_buff_din[4] = scsi_sd_buff_din[SCSI_CD_DEV];
 
-// Slot 5 is unused. Keep the PRAM image on its existing slot 6.
+// Slots 3, 5 and 7 are unused.
+assign sd_lba[3] = 0;
+assign sd_buff_din[3] = 0;
 assign sd_lba[5] = 0;
 assign sd_buff_din[5] = 0;
 assign sd_lba[7] = 0;
 assign sd_buff_din[7] = 0;
-assign sd_lba[VD_PB030_PRAM] = 0;
 
 // CD-ROM drive present; disabled (status[18]) makes the target never answer
 wire cd_enable = ~status[18];
 
-// slots 2/3 (sd_lba, sd_buff_din) are the floppies': rtl/portable_floppy.sv
+// slots 6/8 (sd_lba, sd_buff_din) are the floppies': rtl/portable_floppy.sv
 
 wire        ioctl_write;
 reg         ioctl_wait = 0;
@@ -585,7 +595,7 @@ wire [1:0] romSlot     = {1'b0, status_model};
 
 /////////////////////////////  PRAM image  /////////////////////////////
 // PRAM persistence, after MacLC.sv. The Portable keeps its 128 PRAM bytes
-// in the Power Manager's RAM, and sector 0 of a .NVR image on slot 6 holds
+// in the Power Manager's RAM, and sector 0 of a .NVR image on slot 2 holds
 // them as the PMU stores them: bytes 0-127 the PRAM, byte 128 its checksum
 // (rtl/pmu/pmu_glue.sv). The rest of the 512-byte sector is padding.
 //   load: when the image mounts. The Mac is held in reset until the load
@@ -607,9 +617,10 @@ wire [1:0] romSlot     = {1'b0, status_model};
 // Stage incoming words until the sector completes, then copy the image
 // bytes to the PMU's RAM. Saves read the PMU's RAM through its second port.
 
-localparam VD_PRAM = 6;
-
-wire       pram_ack = sd_ack[VD_PRAM];
+// In the 68030 PowerBook builds se30_pram owns slot 2: hide its mounts and
+// transfers from this block, or it would hold the Mac in reset for them.
+wire       pram_mounted = !pb030_enable && img_mounted[VD_PRAM];
+wire       pram_ack = !pb030_enable && sd_ack[VD_PRAM];
 reg        pram_sd_rd = 0, pram_sd_wr = 0;
 assign     sd_lba[VD_PRAM] = 0;
 
@@ -622,7 +633,7 @@ reg  [7:0] pram_rd_lo, pram_rd_hi;
 wire [7:0] pram_host_dout;
 wire       pram_guest_wr;
 wire [7:0] pram_host_addr = pram_ld_we ? pram_ld_addr : {sd_buff_addr[6:0], pram_rd_ph};
-assign     sd_buff_din[VD_PRAM] = pb030_enable ? 16'd0 : {pram_rd_hi, pram_rd_lo};
+assign     sd_buff_din[VD_PRAM] = pb030_enable ? pb030_pram_din : {pram_rd_hi, pram_rd_lo};
 
 localparam [2:0] P_IDLE = 0, P_LD_RD = 1, P_LD_KICK = 2, P_LD_DAT = 3,
                  P_SV_WR = 4, P_SV_DAT = 5, P_CLR = 6, P_LD_CPY = 7;
@@ -638,7 +649,7 @@ reg        pram_clr_pending = 0, pram_clearing = 0, old_clr = 0;
 reg  [7:0] pram_cnt;
 reg        old_pack = 0, old_osd = 0, old_pmnt = 0;
 reg        old_n_reset = 0, pram_session_started = 0;
-wire       pram_mount = img_mounted[VD_PRAM] && !old_pmnt;
+wire       pram_mount = pram_mounted && !old_pmnt;
 wire       pram_clear_req = status[20] && !old_clr;
 reg [25:0] pram_settle = 0;         // save timer, restarts on every write
 reg [24:0] osd_recent = 0;          // OSD open, or closed under ~1 s ago
@@ -664,7 +675,7 @@ end
 always @(posedge clk_sys) begin
 	old_pack <= pram_ack;
 	old_osd  <= OSD_STATUS;
-	old_pmnt <= img_mounted[VD_PRAM];
+	old_pmnt <= pram_mounted;
 	old_clr  <= status[20];
 	old_n_reset <= n_reset;
 	if (n_reset) pram_session_started <= 1;
@@ -860,8 +871,8 @@ end
 
 // Bit set = item unavailable, which is what uppercase D reads as.
 // Bit 2 shows "Changes pending" until reset latches the hardware settings
-// or loads a Portable PRAM image mounted from the OSD. PowerBook PRAM uses
-// its own host slot. Keep the Portable mount state out of its menu mask.
+// or loads a Portable PRAM image mounted from the OSD. The PowerBooks'
+// PRAM block has no such state, so it stays out of their menu mask.
 wire osd_pending = (status[31] != status_floppy_disconnected) |
 `ifdef MAC_POWERBOOK_160
                    vsc_monitor_pending;
@@ -1271,11 +1282,10 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 
 // Block requests use the same slot numbering as sd_lba and sd_buff_din.
 wire [1:0] flp_sd_rd, flp_sd_wr;
-wire pb030_pram_sd_rd, pb030_pram_sd_wr;
-assign sd_rd = {pb030_pram_sd_rd, 1'b0, !pb030_enable && pram_sd_rd,
-                1'b0, scsi_sd_rd[SCSI_CD_DEV], flp_sd_rd, scsi_sd_rd[1:0]};
-assign sd_wr = {pb030_pram_sd_wr, 1'b0, !pb030_enable && pram_sd_wr,
-                1'b0, scsi_sd_wr[SCSI_CD_DEV], flp_sd_wr, scsi_sd_wr[1:0]};
+assign sd_rd = {flp_sd_rd[1], 1'b0, flp_sd_rd[0], 1'b0, scsi_sd_rd[SCSI_CD_DEV], 1'b0,
+                pb030_enable ? pb030_pram_sd_rd : pram_sd_rd, scsi_sd_rd[1:0]};
+assign sd_wr = {flp_sd_wr[1], 1'b0, flp_sd_wr[0], 1'b0, scsi_sd_wr[SCSI_CD_DEV], 1'b0,
+                pb030_enable ? pb030_pram_sd_wr : pram_sd_wr, scsi_sd_wr[1:0]};
 
 // The SWIM, its FDHDs and their image chains, from the SE/30 core.
 `ifdef MAC_POWERBOOK_030
@@ -1301,19 +1311,19 @@ portable_floppy #(.EXT_DRIVE(1)) flp
 	.pb030_drive_select(pb030_enable),
 	.disconnect_internal(status_floppy_disconnected),
 
-	.img_mounted(img_mounted[3:2]),
+	.img_mounted({img_mounted[VD_FLOPPY_EXT], img_mounted[VD_FLOPPY_INT]}),
 	.img_size(img_size),
 	// Each drive samples the OSD tab and host read-only flag at its own mount.
 	.img_readonly(img_readonly | status[36]),
-	.sd_lba_int(sd_lba[2]),
-	.sd_lba_ext(sd_lba[3]),
+	.sd_lba_int(sd_lba[VD_FLOPPY_INT]),
+	.sd_lba_ext(sd_lba[VD_FLOPPY_EXT]),
 	.sd_rd(flp_sd_rd),
 	.sd_wr(flp_sd_wr),
-	.sd_ack(sd_ack[3:2]),
+	.sd_ack({sd_ack[VD_FLOPPY_EXT], sd_ack[VD_FLOPPY_INT]}),
 	.sd_buff_addr(sd_buff_addr[7:0]),
 	.sd_buff_dout(sd_buff_dout),
-	.sd_buff_din_int(sd_buff_din[2]),
-	.sd_buff_din_ext(sd_buff_din[3]),
+	.sd_buff_din_int(sd_buff_din[VD_FLOPPY_INT]),
+	.sd_buff_din_ext(sd_buff_din[VD_FLOPPY_EXT]),
 	.sd_buff_wr(sd_buff_wr),
 
 	.load_addr(flp_load_addr),
@@ -1352,7 +1362,7 @@ portable_floppy_trace floppy_trace (
 	.cpu_addr({cpuAddr[23:1], 1'b0}), .cpu_data(dataControllerDataOut),
 	.swim_read(swimReady && _cpuRW), .cstin_read(floppy_trace_cstin),
 	.drive(floppy_trace_drive), .trap(floppy_trace_event), .d0(floppy_trace_d0),
-	.mount(img_mounted), .image_size(img_size[31:0]), .tx(floppy_trace_tx)
+	.mount(img_mounted[6:0]), .image_size(img_size[31:0]), .tx(floppy_trace_tx)
 );
 `endif
 
@@ -1485,15 +1495,15 @@ wire [7:0] pb030_pram_wa, pb030_pram_wd, pb030_pram_ra, pb030_pram_rd;
 `ifdef MAC_POWERBOOK_030
 se30_pram #(.BACKSTOP(7_833_600)) pb030_pram (
 	.clk(clk_sys), .reset(!pll_locked), .osd_open(OSD_STATUS), .wipe(status[42]),
-	.img_mounted(img_mounted[VD_PB030_PRAM]), .img_present(img_size != 0),
-	.sd_rd(pb030_pram_sd_rd), .sd_wr(pb030_pram_sd_wr), .sd_ack(sd_ack[VD_PB030_PRAM]),
+	.img_mounted(img_mounted[VD_PRAM]), .img_present(img_size != 0),
+	.sd_rd(pb030_pram_sd_rd), .sd_wr(pb030_pram_sd_wr), .sd_ack(sd_ack[VD_PRAM]),
 	.sd_buff_addr(sd_buff_addr[7:0]), .sd_buff_dout(sd_buff_dout), .sd_buff_wr(sd_buff_wr),
-	.sd_buff_din(sd_buff_din[VD_PB030_PRAM]), .h_we(pb030_pram_we), .h_addr(pb030_pram_wa),
+	.sd_buff_din(pb030_pram_din), .h_we(pb030_pram_we), .h_addr(pb030_pram_wa),
 	.h_wdata(pb030_pram_wd), .h_raddr(pb030_pram_ra), .h_rdata(pb030_pram_rd),
 	.pram_wr(pb030_pram_dirty), .ready(pb030_pram_ready), .restart(pb030_pram_restart), .dbg()
 );
 `else
-assign {pb030_pram_sd_rd, pb030_pram_sd_wr, sd_buff_din[VD_PB030_PRAM]} = 0;
+assign {pb030_pram_sd_rd, pb030_pram_sd_wr, pb030_pram_din} = 0;
 `endif
 
 wire pb030_cpu_clk, pb030_kernel_clk, pb030_cpu_clock_locked;

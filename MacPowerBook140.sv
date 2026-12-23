@@ -12,7 +12,7 @@ module emu (
 `include "build_id.v"
 localparam CONF_STR = {
     "MacPowerBook140;UART115200;",
-    "S2,DSKIM*DC*,Floppy;",
+    "S6,DSKIM*DC*,Floppy;",
     "O[36],Floppy Write Protect,Off,On;",
     "-;",
     "SC0,HDAIMGVHD,SCSI disk (ID 0);",
@@ -29,7 +29,7 @@ localparam CONF_STR = {
 
     "P2,Advanced;",
     "P2-;",
-    "P2SC8,NVR,68030 PowerBook PRAM image;",
+    "P2SC2,NVR,68030 PowerBook PRAM image;",
     "P2R[42],Clear 68030 PowerBook PRAM;",
     "P2-;",
     "P2OI,CD-ROM drive,Enabled,Disabled;",
@@ -58,8 +58,9 @@ assign {DDRAM_CLK, DDRAM_BURSTCNT, DDRAM_ADDR, DDRAM_DIN, DDRAM_BE, DDRAM_RD, DD
 wire clk_sys, clk_mem, pll_locked;
 pll pll (.refclk(CLK_50M), .outclk_0(clk_mem), .outclk_1(clk_sys), .locked(pll_locked));
 
-localparam VDNUM = 9;
-localparam PRAM_SLOT = 8;
+localparam VDNUM = 7;
+localparam PRAM_SLOT = 2;
+localparam FLOPPY_SLOT = 6;
 wire [127:0] status;
 wire [1:0] buttons;
 wire [31:0] sd_lba[VDNUM];
@@ -81,16 +82,17 @@ reg floppy_disconnected = 0;
 wire system_ready, pmu_ready;
 wire [15:0] status_menumask = {8'd0, pmu_ready, system_ready, 3'd0, status[31] != floppy_disconnected, 2'd0};
 
-// Slots 0/1 are SCSI disks, 2 is the floppy, 4 is CD-ROM and 8 is RTC PRAM.
-// Slot 7 stays empty because Main uses bit 7 of the mount notice for read-only.
+// MacLC's slot layout, which Main's Mac code expects: 0/1 SCSI disks, 2 RTC
+// PRAM, 3 BlueSCSI Toolbox, 4 CD-ROM, 5 CD changer, 6 floppy. This core has no
+// Toolbox or changer, so 3 and 5 stay empty.
 wire [31:0] scsi_lba[3];
 wire [15:0] scsi_buffer[3];
 wire [5:0] scsi_blk_cnt[3];
 wire [2:0] scsi_rd, scsi_wr;
 wire [1:0] floppy_rd, floppy_wr, floppy_motor;
 wire floppy_busy, pram_rd, pram_wr;
-assign sd_rd = {pram_rd, 3'b000, scsi_rd[2], 1'b0, floppy_rd[0], scsi_rd[1:0]};
-assign sd_wr = {pram_wr, 3'b000, scsi_wr[2], 1'b0, floppy_wr[0], scsi_wr[1:0]};
+assign sd_rd = {floppy_rd[0], 1'b0, scsi_rd[2], 1'b0, pram_rd, scsi_rd[1:0]};
+assign sd_wr = {floppy_wr[0], 1'b0, scsi_wr[2], 1'b0, pram_wr, scsi_wr[1:0]};
 assign sd_lba[0] = scsi_lba[0];
 assign sd_lba[1] = scsi_lba[1];
 assign sd_lba[4] = scsi_lba[2];
@@ -100,12 +102,12 @@ assign sd_buff_din[4] = scsi_buffer[2];
 assign sd_blk_cnt[0] = scsi_blk_cnt[0];
 assign sd_blk_cnt[1] = scsi_blk_cnt[1];
 assign sd_blk_cnt[4] = scsi_blk_cnt[2];
-assign sd_blk_cnt[2] = 0;
+assign sd_blk_cnt[FLOPPY_SLOT] = 0;
 assign sd_blk_cnt[PRAM_SLOT] = 0;
 assign sd_lba[PRAM_SLOT] = 0;
 genvar slot;
 generate
-    for (slot = 3; slot < PRAM_SLOT; slot = slot + 1) begin : reserved_slots
+    for (slot = 3; slot < FLOPPY_SLOT; slot = slot + 1) begin : reserved_slots
         if (slot != 4) begin : unused_slot
             assign sd_lba[slot] = 0;
             assign sd_buff_din[slot] = 0;
@@ -286,11 +288,11 @@ portable_floppy #(.EXT_DRIVE(0)) floppy (
     .cpuAddrRegHi(storage_addr[12:9]), .dataIn({2{storage_wdata}}),
     .dataOut(floppy_rdata), .bus_ready(floppy_ready),
     .hdsel(floppy_head), .drvsel(1'b0), .pb030_drive_select(1'b1),
-    .disconnect_internal(floppy_disconnected), .img_mounted({1'b0, img_mounted[2]}),
+    .disconnect_internal(floppy_disconnected), .img_mounted({1'b0, img_mounted[FLOPPY_SLOT]}),
     .img_size(img_size), .img_readonly(img_readonly || status[36]),
-    .sd_lba_int(sd_lba[2]), .sd_lba_ext(), .sd_rd(floppy_rd), .sd_wr(floppy_wr),
-    .sd_ack({1'b0, sd_ack[2]}), .sd_buff_addr(sd_buff_addr[7:0]), .sd_buff_dout(sd_buff_dout),
-    .sd_buff_din_int(sd_buff_din[2]), .sd_buff_din_ext(), .sd_buff_wr(sd_buff_wr),
+    .sd_lba_int(sd_lba[FLOPPY_SLOT]), .sd_lba_ext(), .sd_rd(floppy_rd), .sd_wr(floppy_wr),
+    .sd_ack({1'b0, sd_ack[FLOPPY_SLOT]}), .sd_buff_addr(sd_buff_addr[7:0]), .sd_buff_dout(sd_buff_dout),
+    .sd_buff_din_int(sd_buff_din[FLOPPY_SLOT]), .sd_buff_din_ext(), .sd_buff_wr(sd_buff_wr),
     .load_addr(load_addr), .load_data(load_data), .load_req_int(load_req), .load_req_ext(),
     .load_ack_int(load_ack), .load_ack_ext(1'b0), .fetch_addr(fetch_addr),
     .fetch_req_int(fetch_req), .fetch_req_ext(), .fetch_ack_int(fetch_ack), .fetch_ack_ext(1'b0),

@@ -157,13 +157,13 @@ module hps_io #(
 	end
 
 	// ---- one disk image on one slot: +img=<file> mounts it on slot
-	// +img_slot=<n> (default 2, Floppy 1) +mount_ms=<n> after the downloads
+	// +img_slot=<n> (default 6, Floppy 1) +mount_ms=<n> after the downloads
 	// (default 0); +img_ro makes it read-only.  Reads and writes go to the
 	// copy held here, 512-byte blocks as WIDE hps_io moves them: word k of a
 	// block is bytes 2k (low) and 2k+1 (high), sd_ack high for the transfer.
 	reg   [7:0] img [0:2097151];
 	longint     img_len = 0;
-	integer     img_slot = 2, mount_ms = 0;
+	integer     img_slot = 6, mount_ms = 0;
 	reg         img_ro = 0;
 	initial begin
 		string fname;

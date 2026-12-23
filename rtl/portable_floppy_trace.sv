@@ -38,7 +38,7 @@ module portable_floppy_trace (
 		new_swim_read ? swim_sample : last_swim,
 		new_cstin_read ? swim_sample : last_cstin,
 		drive, disk_seen | drive[4], mounts_seen | mount,
-		mount[2] ? image_size : floppy_size};
+		mount[6] ? image_size : floppy_size};
 
 	always @(posedge clk) begin
 		if (reset) begin
@@ -56,8 +56,8 @@ module portable_floppy_trace (
 			lstrb_d <= drive[12];
 			mounts_seen <= mounts_seen | mount;
 			disk_seen <= disk_seen | drive[4];
-			// HPS slot 2 is the internal floppy.
-			if (mount[2]) floppy_size <= image_size;
+			// HPS slot 6 is the internal floppy.
+			if (mount[6]) floppy_size <= image_size;
 			if (cpu_running && bus_ack && cpu_read && cpu_fc[1:0] == 2'b10 && cpu_data == 16'hA02F)
 				trap_fetch <= cpu_addr;
 			if (new_swim_read) last_swim <= swim_sample;
