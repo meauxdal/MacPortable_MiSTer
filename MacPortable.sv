@@ -146,51 +146,52 @@ localparam CONF_STR = {
 	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
 
-	"P2,Advanced;",
+	"P2,Input;",
 	"P2-;",
+	// MacII and MacIIci menu; bits 35:32 held the retired divisor setting
+	"P2O[49:48],Mouse Speed,Normal,/2,/4,/8;",
+	// bit 17, not the freed bit 6: a saved "Floppy Write On" left bit 6 set
+	"P2OH,Swap Alt/Win keys,No,Yes;",
+
+	"P3,Advanced;",
+	"P3-;",
 	// the PMU's 128 PRAM bytes, kept across core loads (PRAM image block
 	// below);
 	`ifdef MAC_POWERBOOK_030
-	"P2SC2,NVR,68030 PowerBook PRAM image;",
-	"P2R[42],Clear 68030 PowerBook PRAM;",
+	"P3SC2,NVR,68030 PowerBook PRAM image;",
+	"P3R[42],Clear 68030 PowerBook PRAM;",
 	`else
-	"P2SC2,NVR,PRAM image;",
+	"P3SC2,NVR,PRAM image;",
 	// bit 20 has never been used: a momentary option on a bit an old saved
 	// config left set would fire at every core load
-	"P2RK,Clear PRAM and reset;",
+	"P3RK,Clear PRAM and reset;",
 	`endif
-	"P2-;",
-	"P2OI,CD-ROM drive,Enabled,Disabled;",
+	"P3-;",
+	"P3OI,CD-ROM drive,Enabled,Disabled;",
 	// index 0 = Full: `status` defaults to zero. Independent of the Mac's own
 	// volume, as the drive's knob was
-	"P2OFG,CD Volume,Full,3/4,1/2,Off;",
-	"P2-;",
-	"P2OV,Internal floppy,Connected,Disconnected;",
+	"P3OFG,CD Volume,Full,3/4,1/2,Off;",
+	"P3-;",
+	"P3OV,Internal floppy,Connected,Disconnected;",
 	// no RAM wait state (the original Portable's SRAM has one); bit 37, a
 	// fresh bit, since a stale 68010 setting may still be in bit 13
 	`ifndef MAC_POWERBOOK_030
-	"P2O[37],Fast RAM,Off,On;",
+	"P3O[37],Fast RAM,Off,On;",
 	`endif
-	"P2-;",
-	// MacII and MacIIci menu; bits 35:32 held the retired divisor setting
-	"P2O[49:48],Mouse speed,Normal,/2,/4,/8;",
-	"P2-;",
-	// bit 17, not the freed bit 6: a saved "Floppy Write On" left bit 6 set
-	"P2OH,Swap Alt/Win keys,No,Yes;",
-	"P2-;",
+	"P3-;",
 	// the MiSTer UART: the SCC's modem port, or the CPU sampler
 	// (rtl/portable_pc_trace.sv) for finding where a hang spins
 	`ifndef MAC_POWERBOOK_030
-	"P2O[38],Serial port,Modem,CPU trace;",
+	"P3O[38],Serial port,Modem,CPU trace;",
 	`elsif MAC_POWERBOOK_160
-	"P2O[47:46],Boot trace,Off,Live,Hold;",
+	"P3O[47:46],Boot trace,Off,Live,Hold;",
 	`endif
-	"P2-;",
+	"P3-;",
 	// the programmer's switches on the Portable's left side (bits 28-29,
 	// never used before)
 	`ifndef MAC_POWERBOOK_030
-	"P2RS,Reset switch;",
-	"P2RT,Interrupt switch;",
+	"P3RS,Reset switch;",
+	"P3RT,Interrupt switch;",
 	`endif
 	"-;",
 

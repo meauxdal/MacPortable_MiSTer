@@ -34,7 +34,7 @@ The Portable has no power switch: after loading the core, press a key to turn it
 
 **Floppy 1** is the internal drive and **Floppy 2** is the external drive. **Floppy Write Protect** applies to either drive the next time an image is mounted. To unlock a writable image, eject it in the Mac, set **Floppy Write Protect** to **Off**, and remount it. Images MiSTer opens read-only stay protected.
 
-**Advanced → Mouse speed** applies immediately. **Normal** (the default) passes the mouse through unscaled. **/2**, **/4** and **/8** slow the pointer for high-resolution mice.
+**Input → Mouse Speed** applies immediately. **Normal** (the default) passes the mouse through unscaled. **/2**, **/4** and **/8** slow the pointer for high-resolution mice.
 
 **Advanced â†’ Fast RAM** removes the RAM wait state, so RAM runs with zero wait states as on the PowerBook 100. ROM keeps its two. It is off by default, which matches the original Portable, and takes effect on **Apply and reset**.
 
