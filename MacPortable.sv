@@ -141,7 +141,7 @@ localparam CONF_STR = {
 	`ifdef MAC_TV525
 	"P1OQR,Deflicker,Strong,Mild,Off;",
 	`elsif MAC_NIAGARA_VIDEO
-	"P1H5O[45:43],Niagara monitor (reset),Off,12-inch RGB,13-inch RGB,VGA,SVGA,Portrait,16-inch RGB;",
+	"H5P1O[45:43],Niagara monitor (reset),Off,12-inch RGB,13-inch RGB,VGA,SVGA,Portrait,16-inch RGB;",
 	`endif
 	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
