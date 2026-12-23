@@ -7,6 +7,10 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## Mouse after the lost-count fix, 2026-12-23
+
+- The user: “mouse is working well.” Core, RBF tag and mouse speed setting not stated; PowerBook 160 A13 (built 2026-12-22 22:19) is the first build with 70ea8cf and dd5d164.
+
 ## PowerBook 160 boots, 2026-12-22
 
 - The user: “it works now, and because we were blocked here so long, it works very well already. no issues detected other than the mouse is jerky.” The RBF tag was not stated; A12 (built 20:59, after 1f64d00) is the first build with the slot E fix and is on both MiSTers.
