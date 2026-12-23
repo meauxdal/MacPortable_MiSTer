@@ -211,6 +211,20 @@ module tb_adb;
 		talk(8'h3C);
 		check("3/4 divisor reports accumulated motion", replied && reply == 16'hFF81);
 
+		// Motion during a reply must all reach the next one.
+		command(8'h31);
+		mouse_div_quarters = 6'd4;
+		mouse_move(9'sd9, 9'sd0, 1'b0);
+		#10000;
+		command(8'h3C);
+		fork
+			read_reply;
+			begin #1000000; mouse_move(9'sd18, 9'sd0, 1'b0); end
+		join
+		check("reply before new motion = 5", replied && reply == 16'h8085);
+		talk(8'h3C);
+		check("motion during a reply = 10", replied && reply == 16'h808A);
+
 		command(8'h2B);   // keyboard Listen R3: move to address 5
 		listen_data(16'h65FE);
 		talk(8'h5F);

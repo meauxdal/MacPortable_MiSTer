@@ -371,7 +371,8 @@ module adb_bus
 	// ADB mouse is 100 cpi vs the Plus's 180: one ADB count = 9*div/5 host
 	// counts. In units of 1/20 host count, a guest count costs 9*divQuarters.
 	// Host deltas queue per axis and drain into mouse_x/y,
-	// except while a Talk register 0 is on its way out.
+	// except while a Talk register 0 is on its way out, or in the clock after,
+	// when mouse_talked clears the counts.
 
 	reg mstb = 1'b0;
 	wire       mouse_strobe = mstb ^ ps2_mouse[24];
@@ -384,7 +385,7 @@ module adb_bus
 	wire signed [17:0] add_y = mouse_strobe ? -($signed(ps2_y) * 18'sd20) : 18'sd0;
 	reg  signed [17:0] bx, by;
 
-	wire mouse_busy = tgt_mouse && tgt_reg == 2'd0 &&
+	wire mouse_busy = mouse_talked || tgt_mouse && tgt_reg == 2'd0 &&
 	                  (state == S_STOP_LOW || state == S_TALK_WAIT ||
 	                   state == S_TX);
 	wire x_up = !mouse_busy && bx >=  unit && mouse_x != 7'h3F;
