@@ -4,6 +4,13 @@
 // Independent clock for the 68030 and 68882. The PB bus bridge carries
 // complete transactions between this clock and the 31.3344 MHz board.
 `timescale 1ps/1ps
+// Only the retired all-model build takes a single 66 MHz clock. The 140
+// and 160 projects take 50 MHz and a 25 MHz kernel clock.
+`ifdef MAC_POWERBOOK_030
+`ifndef MAC_POWERBOOK_160
+`define PB030_66MHZ
+`endif
+`endif
 module pll_pb030 (
     input wire refclk,
     output wire outclk,
@@ -12,7 +19,7 @@ module pll_pb030 (
 );
 `ifdef SIMULATION
     reg simulation_clock = 0;
-`ifdef MAC_POWERBOOK_160
+`ifndef PB030_66MHZ
     // Both PLL outputs rise together at 10 ns, then every 40 ns.
     reg simulation_kernel = 0;
     always #10000 simulation_clock = !simulation_clock;
@@ -32,7 +39,7 @@ module pll_pb030 (
     altclkctrl #(
         .clock_type("Global Clock"), .number_of_clocks(1), .intended_device_family("Cyclone V")
     ) clk_route (.inclk({3'b000, refclk}), .clkselect(2'b00), .ena(1'b1), .outclk(reference));
-`ifdef MAC_POWERBOOK_160
+`ifndef PB030_66MHZ
     wire [1:0] clocks;
     assign {kernel_clk, outclk} = clocks;
 `else
@@ -43,7 +50,7 @@ module pll_pb030 (
     altera_pll #(
         .fractional_vco_multiplier("false"), .reference_clock_frequency("50.0 MHz"),
         .operation_mode("normal"),
-`ifdef MAC_POWERBOOK_160
+`ifndef PB030_66MHZ
         .number_of_clocks(2), .output_clock_frequency0("50.000000 MHz"),
         .output_clock_frequency1("25.000000 MHz"), .phase_shift1("0 ps"), .duty_cycle1(50),
 `else

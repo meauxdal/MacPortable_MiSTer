@@ -6,7 +6,7 @@
 // over the top of the screen until the Mac lights the LCD again.
 // Row format: docs/development.md, "PowerBook 140 blackout trace".
 module pb140_trace (
-    input wire clk,
+    input wire clk, cpu_clk,
     input wire [1:0] mode, // automatic, show now, off
     input wire reset_n, pmu_reset_n, pmu_halt_n, power_requested,
     input wire disp_blank, sound_off, pmreq_n, pmack_n,
@@ -55,21 +55,58 @@ module pb140_trace (
     end
 
     // CPU exceptions other than A-line traps and interrupts.
+    // The CPU has its own clock. Hold each one there and pass it over with a
+    // toggle. The next exception is always many clocks away.
     reg [127:0] exceptions = 0;
+    reg [55:0] trap_hold = 0;
+    reg trap_d = 0, trap_toggle = 0;
+    (* async_reg = "true" *) reg [2:0] trap_sync = 0;
     wire [7:0] vector = debug_trap[23:16];
     wire interrupt = vector >= 8'd24 && vector < 8'd32;
-    always @(posedge clk)
-        if (debug_trap[24] && vector != 8'd10 && !interrupt)
-            exceptions <= {exceptions[63:0], vector, 8'd0, debug_trap[15:0], opcode_pc};
+    always @(posedge cpu_clk) begin
+        trap_d <= debug_trap[24];
+        if (debug_trap[24] && !trap_d && vector != 8'd10 && !interrupt) begin
+            trap_hold <= {vector, debug_trap[15:0], opcode_pc};
+            trap_toggle <= !trap_toggle;
+        end
+    end
+    always @(posedge clk) begin
+        trap_sync <= {trap_sync[1:0], trap_toggle};
+        if (trap_sync[2] != trap_sync[1])
+            exceptions <= {exceptions[63:0], trap_hold[55:48], 8'd0, trap_hold[47:0]};
+    end
+
+    // The PC crosses by request and reply, so a sample is never torn. The
+    // halt flag is delayed to arrive after the PC and exception behind it.
+    reg [31:0] pc_hold = 0, pc = 0;
+    reg pc_req = 0, pc_ack = 0;
+    (* async_reg = "true" *) reg [1:0] pc_req_sync = 0, pc_ack_sync = 0;
+    (* async_reg = "true" *) reg [23:0] halt_sync = 0;
+    wire cpu_halted = halt_sync[23];
+    always @(posedge cpu_clk) begin
+        pc_req_sync <= {pc_req_sync[0], pc_req};
+        if (pc_req_sync[1] != pc_ack) begin
+            pc_hold <= opcode_pc;
+            pc_ack <= pc_req_sync[1];
+        end
+    end
+    always @(posedge clk) begin
+        halt_sync <= {halt_sync[22:0], halted};
+        pc_ack_sync <= {pc_ack_sync[0], pc_ack};
+        if (pc_ack_sync[1] == pc_req) begin
+            pc <= pc_hold;
+            pc_req <= !pc_req;
+        end
+    end
 
     // Kind 1: LCD blanked. 2: CPU halted with the LCD on. 3: shown by hand.
     reg blank_d = 1, halted_d = 0, vblank_d = 0;
     reg armed = 0, frozen = 0;
     wire blanked = armed && disp_blank && !blank_d;
-    wire stopped = armed && halted && !halted_d && !frozen;
+    wire stopped = armed && cpu_halted && !halted_d && !frozen;
     wire live = mode == 2'd1 && !frozen && vblank_d && !vblank_n;
     wire [3:0] kind = blanked ? 4'd1 : stopped ? 4'd2 : 4'd3;
-    wire [31:0] flags = {12'hb14, kind, 3'd0, halted, 2'd0, as_n, sound_off,
+    wire [31:0] flags = {12'hb14, kind, 3'd0, cpu_halted, 2'd0, as_n, sound_off,
                          reset_n, pmu_reset_n, pmu_halt_n, power_requested,
                          1'b0, disp_blank, pmreq_n, pmack_n};
     reg [127:0] rows [0:3];
@@ -77,14 +114,14 @@ module pb140_trace (
     initial for (i = 0; i < 4; i = i + 1) rows[i] = 0;
     always @(posedge clk) begin
         blank_d <= disp_blank;
-        halted_d <= halted;
+        halted_d <= cpu_halted;
         vblank_d <= vblank_n;
         // Hold the rows until the LCD next comes back on.
         if (!disp_blank) armed <= 1;
         if (blanked || stopped) frozen <= 1;
         else if (blank_d && !disp_blank) frozen <= 0;
         if (blanked || stopped || live) begin
-            rows[0] <= {flags, opcode_pc, addr, 8'd0, power};
+            rows[0] <= {flags, pc, addr, 8'd0, power};
             rows[1] <= {commands, arguments, battery};
             rows[2] <= jumps;
             rows[3] <= exceptions;

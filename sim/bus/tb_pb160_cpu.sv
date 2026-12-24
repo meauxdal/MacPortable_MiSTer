@@ -5,7 +5,8 @@
 module tb_pb160_cpu;
     wire fast, kernel;
     pll_pb030 pll (.refclk(1'b0), .outclk(fast), .kernel_clk(kernel), .locked());
-    reg board = 0, reset_n = 0, halt_n = 1, econo = 0;
+    reg board = 0, reset_n = 0, halt_n = 1;
+    reg [1:0] clock_id = 1;
     always #15957 board = !board;
 
     wire [31:0] addr, wdata;
@@ -23,7 +24,7 @@ module tb_pb160_cpu;
         if (debug_trap[23:16] == 2) fault_sample <= debug_berr_frame;
     end
     pb030_cpu #(.SPLIT_CLOCK(1), .WITH_FPU(0)) dut (
-        .clk(board), .fast_clk(fast), .kernel_clk(kernel), .clock_id({1'b0, !econo}),
+        .clk(board), .fast_clk(fast), .kernel_clk(kernel), .clock_id(clock_id),
         .opcode_pc(opcode_pc), .halted(halted),
         .debug_d6(debug_d6), .debug_d7(debug_d7), .debug_trap(debug_trap),
         .debug_berr_frame(debug_berr_frame),
@@ -75,14 +76,16 @@ module tb_pb160_cpu;
         repeat (15) @(negedge kernel);
         halt_n = 0;
         check_rate(32,0);
-        econo = 1;
+        clock_id = 0;
         halt_n = 1;
         check_rate(15625,9792);
+        clock_id = 3;  // the 140's Econo speed
+        check_rate(15625,4896);
         if (writes != 1) $fatal(1, "expected one Econo write, got %d", writes);
         if (halted || opcode_pc !== 32'h100a) $fatal(1, "Econo BRA PC %h", opcode_pc);
         reset_n = 0;
         test_trap = 1;
-        econo = 0;
+        clock_id = 1;
         check_rate(64,64);
         reset_n = 1;
         check_rate(1024,1024);

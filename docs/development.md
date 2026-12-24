@@ -121,6 +121,24 @@ Both PMU handshake pins are active low. `NNN` counts acknowledged board transfer
 
 It leaves three files in the build folder: `io.log` (every 68000 I/O access, repeats folded, with the nearest program fetch), `pc.log` (the busiest 256-byte code pages per 50 ms, so a stall shows as one page taking every fetch) and `screen.pbm` (video RAM at the end). Declare registers with initializers at module scope, not inside `always` blocks: Verilator reinitializes a block-local declaration on every pass, unlike Quartus.
 
+## PowerBook 140, 145, 145B and 170
+
+One RBF covers the four Jaws models. OSD **Model** (status bits 40:39) is taken at reset, and `rtl/pb030_models.sv` holds the settings.
+
+| Model | CPU, Econo | RAM | 68882 | `$50FB4000` straps |
+| --- | --- | --- | --- | --- |
+| 140 | 15.6672, 7.8336 MHz | 2 MB | no | `$02` |
+| 145 | 25, 15.6672 MHz | 2 MB | no | `$03` |
+| 145B | 25, 15.6672 MHz | 4 MB | no | `$03` |
+| 170 | 25, 15.6672 MHz | 4 MB | yes | `$01` |
+
+- Strap bit 0 is Jaws's `25_16` pin and bit 1 its `STN_MODE` pin, set for the passive panels (schematic 050-0410, sheet 3). The core draws the same picture for both panels.
+- The ROM gives all four the same box flag. Software tells a 170 by its FPU, and the 145 and 145B name themselves only from System 7.1 on. Under 7.0.1 a 145 says it is a 140 (Apple's 145 note, "Compatibility issues").
+- Since these models were added, the 140 runs its CPU like the 160: a 50 MHz bus and a 25 MHz kernel clock, with kernel clocks skipped for the slower speeds. Before that (A07 and older) it ran from the 31.3344 MHz board clock.
+- The 68882's enable is `phi2` there, and `rtl/pb030_cpu.sdc` gives its arithmetic unit two 50 MHz clocks, both as on the 25 MHz IIci.
+
+`PB140_DIR=<folder with boot0.rom and boot2.rom> sh sim/bus/run-pb140-models.sh` checks every model against the real ROM and PMU firmware: identification, the ROM's speed routine, measured CPU speed, Econo, straps, RAM size and the FPU. `sh sim/bus/run-pb160-cpu.sh` checks the clocks and the 68882 without any ROM. Both run in WSL.
+
 ## PowerBook 140 blackout trace
 
 `rtl/pb140_trace.sv` freezes the machine state when the LCD blanks after running, or when the CPU halts, and draws it over the top of the screen until the LCD next comes on. It is on by default. OSD Advanced, "Blackout Trace" has Automatic, Show Now (a live view for checking it) and Off. A normal Sleep or Shut Down shows it too.

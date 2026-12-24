@@ -235,7 +235,7 @@ module pb030_board #(
     wire [7:0] gsc_luma;
     wire [7:0] lcd_luma;
     generate
-        if (SPLIT_CLOCK) begin : boot_trace
+        if (SPLIT_CLOCK && !PB140_ONLY) begin : boot_trace
             pb160_trace trace (
                 .clk(clk), .cpu_clk(cpu_clk), .reset_n(cpu_reset_n), .mode(trace_mode),
                 .opcode_pc(opcode_pc), .halted(halted), .pmu_halt_n(pmu_halt_n),
@@ -255,7 +255,7 @@ module pb030_board #(
     generate
         if (PB140_ONLY) begin : blackout_trace
             pb140_trace trace (
-                .clk(clk), .mode(trace_mode), .reset_n(reset_n), .pmu_reset_n(pmu_reset_n),
+                .clk(clk), .cpu_clk(cpu_clk), .mode(trace_mode), .reset_n(reset_n), .pmu_reset_n(pmu_reset_n),
                 .pmu_halt_n(pmu_halt_n), .power_requested(power_requested),
                 .disp_blank(disp_blank), .sound_off(sound_off), .pmreq_n(pmreq_n), .pmack_n(pmack_n),
                 .pmu_ram_wr(pmu_ram_wr), .pmu_rom_rd(pmu_rom_rd), .pmu_addr(pmu_mcu_addr),

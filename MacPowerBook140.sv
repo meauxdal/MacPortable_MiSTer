@@ -1,4 +1,4 @@
-// PowerBook 140 MiSTer integration, derived from MacPortable.sv.
+// PowerBook 140, 145, 145B and 170 MiSTer integration, derived from MacPortable.sv.
 // Copyright (C) 2017-2019 Sorgelig
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -19,6 +19,7 @@ localparam CONF_STR = {
     "SC1,HDAIMGVHD,SCSI disk (ID 1);",
     "SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
     "-;",
+    "O[40:39],Model,PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170;",
     "OL,Power on,Key press,Automatic;",
     "-;",
 
@@ -82,8 +83,10 @@ wire [10:0] ps2_key;
 wire [24:0] ps2_mouse;
 wire capslock;
 reg floppy_disconnected = 0;
+reg [1:0] model = 0;  // 140, 145, 145B, 170, taken at reset
 wire system_ready, pmu_ready;
-wire [15:0] status_menumask = {8'd0, pmu_ready, system_ready, 3'd0, status[31] != floppy_disconnected, 2'd0};
+wire changes_pending = status[31] != floppy_disconnected || status[40:39] != model;
+wire [15:0] status_menumask = {8'd0, pmu_ready, system_ready, 3'd0, changes_pending, 2'd0};
 
 // MacLC's slot layout, which Main's Mac code expects: 0/1 SCSI disks, 2 RTC
 // PRAM, 3 BlueSCSI Toolbox, 4 CD-ROM, 5 CD changer, 6 floppy. This core has no
@@ -157,6 +160,7 @@ always @(posedge clk_sys) begin
         end else if (reset_count != 0) begin
             reset_count <= reset_count - 1'b1;
             floppy_disconnected <= status[31];
+            model <= status[40:39];
         end else begin
             reset_n <= 1;
         end
@@ -345,13 +349,28 @@ sdram sdram (
     .din(sdram_din), .addr(sdram_addr[23:0]), .ds(sdram_bytes), .we(sdram_we), .oe(sdram_oe), .dout(sdram_out)
 );
 
-pb030_board #(.PB140_ONLY(1)) powerbook (
+wire fpu_present, active_matrix;
+wire [1:0] model_clock;
+wire [3:0] model_ram;
+pb030_models models (
+    .model({1'b0, model} + 3'd1), .enabled(), .niagara(), .fpu_present(fpu_present),
+    .active_matrix(active_matrix), .clock_id(model_clock), .ram_mb(model_ram)
+);
+
+// 50 MHz for the CPU bus and 68882, 25 MHz for the 68030 kernel. The 140's
+// 16 MHz and the Econo speeds are made by skipping kernel clocks.
+wire cpu_clk, kernel_clk, cpu_clock_locked;
+pll_pb030 pb030_pll (
+    .refclk(CLK_50M), .outclk(cpu_clk), .kernel_clk(kernel_clk), .locked(cpu_clock_locked)
+);
+
+pb030_board #(.PB140_ONLY(1), .SPLIT_CLOCK(1), .WITH_FPU(1)) powerbook (
     .trace_mode(status[44:43]),
-    .clk(clk_sys), .cpu_clk(clk_sys), .kernel_clk(1'b0), .phi1(clk16_en),
-    .clock_id(2'd0), .ram_mb(4'd2), .fpu_present(1'b0), .active_matrix(1'b0),
+    .clk(clk_sys), .cpu_clk(cpu_clk), .kernel_clk(kernel_clk), .phi1(clk16_en),
+    .clock_id(model_clock), .ram_mb(model_ram), .fpu_present(fpu_present), .active_matrix(active_matrix),
     .niagara(1'b0), .monitor(3'd0), .vsc_video_clk(1'b0), .vsc_vblank_toggle(1'b0),
     .vsc_timing(), .vsc_pixel_index(8'd0), .vsc_rgb(),
-    .reset_n(reset_n && pll_locked && firmware_ready && !firmware_loading && pram_ready && !pram_restart),
+    .reset_n(reset_n && pll_locked && cpu_clock_locked && firmware_ready && !firmware_loading && pram_ready && !pram_restart),
     .auto_power(status[21]), .pmu_wr(pmu_write), .pmu_write_bank(1'b0),
     .pmu_addr(ioctl_addr[12:0]), .pmu_word(ioctl_data), .timestamp(TIMESTAMP),
     .ps2_key(ps2_key_mac), .ps2_mouse(ps2_mouse), .mouse_speed(status[49:48]),

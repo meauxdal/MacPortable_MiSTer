@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Elle Ball
 
-// A single outstanding request is held through completion. The 140
-// baseline clocks the CPU and board from the same 31.3344 MHz output.
+// A single outstanding request is held through completion. SPLIT_CLOCK runs
+// the bus at 50 MHz and the kernel at 25 MHz, apart from the board clock.
 module pb030_cpu #(
     parameter BOARD_CLOCK = 0,
     parameter SPLIT_CLOCK = 0,
@@ -66,9 +66,9 @@ module pb030_cpu #(
     wire phi1, phi2, clk_k;
     wire run_phases = halt_sync[1] || !reset_sync[1];
     generate if (SPLIT_CLOCK) begin : split
-        pb160_phases phases (
+        pb030_phases phases (
             .fast_clk(fast_clk), .kernel_clk(kernel_clk), .run(run_phases),
-            .econo(clock_sync == 0), .phi1(phi1), .phi2(phi2), .clk_k(clk_k)
+            .clock_id(clock_sync), .phi1(phi1), .phi2(phi2), .clk_k(clk_k)
         );
     end else begin : single
         assign clk_k = 1'b0;
@@ -174,7 +174,9 @@ module pb030_cpu #(
                 .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}), .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}),
                 .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"})
             ) fpu (
-                .clk(fast_clk), .ce(phi1), .reset(!reset_sync[1] || !core_reset_out || !fpu_enabled),
+                // The split bus leaves the CPU one fast clock late, so the FPU
+                // runs on phi2 there, as on the 25 MHz IIci.
+                .clk(fast_clk), .ce(SPLIT_CLOCK ? phi2 : phi1), .reset(!reset_sync[1] || !core_reset_out || !fpu_enabled),
                 .cs(fpu_cs && fpu_enabled), .rw(core_read), .a(core_addr[4:0]), .din(core_wdata),
                 .dout(fpu_rdata), .dsack_n(fpu_ack), .dbg_exop(), .dbg_clocks(), .dbg_err(), .dbg_state(), .dbg_busy()
             );
@@ -186,10 +188,11 @@ module pb030_cpu #(
 `endif
 endmodule
 
-// Standalone 160 only. The PLL's 25 MHz rising edge coincides with phi1.
+// The 140 and 160 projects. The PLL's 25 MHz rising edge coincides with phi1.
 // Decide each whole pair one cycle ahead so HALT never strands a half cycle.
-module pb160_phases (
-    input wire fast_clk, kernel_clk, run, econo,
+module pb030_phases (
+    input wire fast_clk, kernel_clk, run,
+    input wire [1:0] clock_id,  // 0: 15.6672 MHz, 3: 7.8336 MHz, else 25 MHz
     output reg phi1 = 0, phi2 = 0,
     output wire clk_k
 );
@@ -197,15 +200,17 @@ module pb160_phases (
     reg before_rise = 0;
     always @(negedge fast_clk) before_rise <= !kernel_clk;
 
-    // Econo averages 15.6672 MHz, keeping both phases of each enabled pair.
+    // The slower clocks are averages that keep both phases of each enabled
+    // pair: 9792 or 4896 of every 15625.
+    wire slow = clock_id == 2'd0 || clock_id == 2'd3;
     reg [13:0] fraction = 0;
-    wire [14:0] sum = {1'b0, fraction} + 15'd9792;
+    wire [14:0] sum = {1'b0, fraction} + (clock_id == 2'd3 ? 15'd4896 : 15'd9792);
     wire [14:0] remainder = sum - 15'd15625;
     reg enable_pair = 0;
     always @(posedge fast_clk) begin
         if (before_rise) begin
-            enable_pair <= run && (!econo || sum >= 15'd15625);
-            if (run && econo)
+            enable_pair <= run && (!slow || sum >= 15'd15625);
+            if (run && slow)
                 fraction <= sum >= 15'd15625 ? remainder[13:0] : sum[13:0];
         end
         // Same falling edge of kernel_clk as the clock control block.

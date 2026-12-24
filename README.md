@@ -23,7 +23,7 @@ The OSD shows **Check** messages when a required transfer is missing or malforme
 ## Build targets
 
 - `MacPortable.qpf` supports Portable and PB100. For M5126 set **Portable LCD** to **Backlit** and reset.
-- `MacPowerBook140.qpf` targets the 2 MiB Jaws board with the internal LCD, nominal 15.6672 MHz CPU and guest Econo mode. Output goes to `output_files_powerbook140`.
+- `MacPowerBook140.qpf` covers the Jaws board with the internal LCD and guest Econo mode. Set **Model** and then **Apply and reset**: PowerBook 140 (15.6672 MHz, 2 MB), 145 (25 MHz, 2 MB), 145B (25 MHz, 4 MB) or 170 (25 MHz, 4 MB, 68882). The 145, 145B and 170 have not been tried on hardware. Output goes to `output_files_powerbook140`.
 - `MacPowerBook160.qpf` targets the 25 MHz, 4 MiB Niagara board. Start with **Video → Niagara monitor (reset)** set to **Off** for the LCD, then select **VGA** and **Apply and reset** for external scanout. Output goes to `output_files_powerbook160`. Timing closure remains open.
 
 Both standalone 030 builds are experimental. Check saved settings and remount the appropriate PRAM image after changing core names. PRAM is on host slot 2 in all three cores. Builds before December 22, 2026 used slot 6 (Portable) or 8 (030 models), so pick the PRAM image once more after updating.
