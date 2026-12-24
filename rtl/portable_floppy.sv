@@ -68,6 +68,7 @@ module portable_floppy #(
 	input   [1:0] img_mounted,
 	input  [63:0] img_size,
 	input         img_readonly,
+	input         floppy_write,   // the OSD's Floppy Write, live
 	output [31:0] sd_lba_int,
 	output [31:0] sd_lba_ext,
 	output  [1:0] sd_rd,
@@ -189,6 +190,20 @@ module portable_floppy #(
 	wire        flp2_sd_wr;
 	wire        flp2_wr_busy;
 
+	// Each drive's /WRTPRT, which also gates its recording: the image is
+	// read-only (latched at mount), or the OSD's Floppy Write is off.  A
+	// change waits for half a second with nothing recorded, so that it never
+	// cuts into a sector or a run of them.  The chain behind the drive looks
+	// at the image's own flag only: what was recorded before a change to Off
+	// still goes to the SD card.
+	reg         write_on = 0;
+	reg  [23:0] quiet = '1;
+	always @(posedge clk) begin
+		if (trk_we || (EXT_DRIVE && trk2_we)) quiet <= 0;
+		else if (!(&quiet)) quiet <= quiet + 1'd1;
+		else write_on <= floppy_write;
+	end
+
 	// Holding /ENBL high leaves SENSE pulled up, as at an empty connector.
 	se30_fdhd fdhd_int (
 		.clk(clk), .c16_en(c16_en), .reset_n(reset_n),
@@ -197,7 +212,7 @@ module portable_floppy #(
 		.sense(fdhd_sense), .disk_in(disk_in), .eject(disk_eject),
 		.cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid), .trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
 		.moof_cells(moof_cells), .moof_period(moof_period),
-		.hd(img_hd), .wprot(flp_readonly), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
+		.hd(img_hd), .wprot(flp_readonly || !write_on), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
 		.trk_we(trk_we), .trk_wbit(trk_wbit), .trk_cells(trk_cells),
 		.arc_done(arc_done), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end), .arc_whole(arc_whole),
 		.dbg(fdhd_dbg));
@@ -282,7 +297,7 @@ module portable_floppy #(
 			.sense(fdhd2_sense), .disk_in(disk2_in), .eject(disk2_eject),
 			.cyl(disk2_cyl), .trk_cyl(trk2_cyl), .trk_valid(trk2_valid), .trk_addr(trk2_addr), .trk_side(trk2_side), .trk_bit(trk2_bit),
 			.moof_cells(moof2_cells), .moof_period(moof2_period),
-			.hd(img2_hd), .wprot(flp2_readonly), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
+			.hd(img2_hd), .wprot(flp2_readonly || !write_on), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
 			.trk_we(trk2_we), .trk_wbit(trk2_wbit), .trk_cells(trk2_cells),
 			.arc_done(arc2_done), .arc_side(arc2_side), .arc_start(arc2_start), .arc_end(arc2_end), .arc_whole(arc2_whole),
 			.dbg(fdhd2_dbg));

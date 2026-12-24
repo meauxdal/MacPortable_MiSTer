@@ -32,7 +32,7 @@ Both standalone 030 builds are experimental. Check saved settings and remount th
 
 The Portable has no power switch: after loading the core, press a key to turn it on. To skip that, set OSD "Power on" to Automatic.
 
-**Floppy 1** is the internal drive and **Floppy 2** is the external drive. **Floppy Write Protect** applies to either drive the next time an image is mounted. To unlock a writable image, eject it in the Mac, set **Floppy Write Protect** to **Off**, and remount it. Images MiSTer opens read-only stay protected.
+**Floppy 1** is the internal drive and **Floppy 2** is the external drive. **Floppy Write** is **Off** by default, so the Mac sees every disk as locked. Set it to **On** to let the Mac write to either drive. It takes effect right away, or half a second after a write in progress ends. Images MiSTer opens read-only stay protected.
 
 **Input → Mouse Speed** applies immediately. **Normal** (the default) passes the mouse through unscaled. **/2**, **/4** and **/8** slow the pointer for high-resolution mice.
 

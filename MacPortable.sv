@@ -100,8 +100,9 @@ localparam CONF_STR = {
 	"S6,DSKIM*DC*,Floppy 1;",
 	"S8,DSKIM*DC*,Floppy 2;",
 	`endif
-	// Use a fresh status bit so an old hidden option cannot lock the drive.
-	"O[36],Floppy Write Protect,Off,On;",
+	// Live, and off by default to keep images safe. Bit 36 held the opposite
+	// option, Floppy Write Protect.
+	"O[50],Floppy Write,Off,On;",
 	"-;",
 	"SC0,HDAIMGVHD,SCSI disk (ID 0);",
 	"SC1,HDAIMGVHD,SCSI disk (ID 1);",
@@ -1301,8 +1302,9 @@ portable_floppy #(.EXT_DRIVE(1)) flp
 
 	.img_mounted({img_mounted[VD_FLOPPY_EXT], img_mounted[VD_FLOPPY_INT]}),
 	.img_size(img_size),
-	// Each drive samples the OSD tab and host read-only flag at its own mount.
-	.img_readonly(img_readonly | status[36]),
+	// Each drive samples the host's read-only flag at its own mount.
+	.img_readonly(img_readonly),
+	.floppy_write(status[50]),
 	.sd_lba_int(sd_lba[VD_FLOPPY_INT]),
 	.sd_lba_ext(sd_lba[VD_FLOPPY_EXT]),
 	.sd_rd(flp_sd_rd),

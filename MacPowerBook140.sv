@@ -13,7 +13,7 @@ module emu (
 localparam CONF_STR = {
     "MacPowerBook140;UART115200;",
     "S6,DSKIM*DC*,Floppy;",
-    "O[36],Floppy Write Protect,Off,On;",
+    "O[50],Floppy Write,Off,On;",
     "-;",
     "SC0,HDAIMGVHD,SCSI disk (ID 0);",
     "SC1,HDAIMGVHD,SCSI disk (ID 1);",
@@ -277,7 +277,7 @@ portable_floppy #(.EXT_DRIVE(0)) floppy (
     .dataOut(floppy_rdata), .bus_ready(floppy_ready),
     .hdsel(floppy_head), .drvsel(1'b0), .pb030_drive_select(1'b1),
     .disconnect_internal(floppy_disconnected), .img_mounted({1'b0, img_mounted[FLOPPY_SLOT]}),
-    .img_size(img_size), .img_readonly(img_readonly || status[36]),
+    .img_size(img_size), .img_readonly(img_readonly), .floppy_write(status[50]),
     .sd_lba_int(sd_lba[FLOPPY_SLOT]), .sd_lba_ext(), .sd_rd(floppy_rd), .sd_wr(floppy_wr),
     .sd_ack({1'b0, sd_ack[FLOPPY_SLOT]}), .sd_buff_addr(sd_buff_addr[7:0]), .sd_buff_dout(sd_buff_dout),
     .sd_buff_din_int(sd_buff_din[FLOPPY_SLOT]), .sd_buff_din_ext(), .sd_buff_wr(sd_buff_wr),
