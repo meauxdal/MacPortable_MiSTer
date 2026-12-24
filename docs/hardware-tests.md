@@ -7,6 +7,10 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## PowerBook 140 stable, 2026-12-24
+
+- Asked whether the 140 had blacked out on A07 since the A-Train session, the user: “no, it's been stable since then.” How long it ran and on which software was not stated. The cause of the A05 blackouts is still unproven.
+
 ## PowerBook 140 blacks out at random, 2026-12-23
 
 - The user: “MacPowerBook140 seems to just go black randomly. I have it set to never sleep or turn off the hard drive so i'm not sure it has anything to do with that, but it is definitely a pattern for a few builds now.” “i'm very certain it's been right the whole time and the core just kind of randomly blacks out and dies”. A05 was loaded on Bedroom that evening.
