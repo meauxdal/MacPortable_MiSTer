@@ -13,5 +13,5 @@ iverilog -g2012 -I. -s tb_pb030_vsc -o "$work/vsc" \
     rtl/pb030_vsc_scanout.sv rtl/pb030_vsc_regs.sv sim/bus/tb_pb030_vsc.sv
 vvp "$work/vsc"
 iverilog -g2012 -I. -s tb_pb160_trace -o "$work/trace" \
-    rtl/pb160_trace.sv sim/video/tb_pb160_trace.sv
+    rtl/pb160_trace.sv rtl/trace_hex_glyph.sv sim/video/tb_pb160_trace.sv
 vvp "$work/trace"
