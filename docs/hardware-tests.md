@@ -9,8 +9,9 @@ The user runs the same two tests every time unless noted:
 
 ## PowerBook 140 blacks out at random, 2026-12-23
 
-- The user: “MacPowerBook140 seems to just go black randomly. I have it set to never sleep or turn off the hard drive so i'm not sure it has anything to do with that, but it is definitely a pattern for a few builds now.” “i'm very certain it's been right the whole time and the core just kind of randomly blacks out and dies”. A05 was loaded on Bedroom that evening. Whether a key brings the picture back is not stated.
+- The user: “MacPowerBook140 seems to just go black randomly. I have it set to never sleep or turn off the hard drive so i'm not sure it has anything to do with that, but it is definitely a pattern for a few builds now.” “i'm very certain it's been right the whole time and the core just kind of randomly blacks out and dies”. A05 was loaded on Bedroom that evening.
 - The saved PRAM agrees with the user: `$70-$73` = `3C 3C 02 00`, a 15-minute timeout with "don't sleep when plugged in" set.
+- The user: “pressing a key does not bring it back either.” By the PMU v2 firmware, a key wakes the Mac from sleep, and with Power on at Key press (the saved setting) a key starts it after a board reset. After a PMU power-off with the charger connected only the power button works (`$F33C`), and the core never presses it again. That leaves a PMU power-off, a stuck PMU or a dead CPU.
 - Not idle sleep. The user, later the same evening: “it has nothing to do with contiguous idle time”, “i was actively moving the mouse the most recent time before i started this session”.
 - Cause unknown. a3a39ca fixed a real PMU timing bug found while looking (slow battery status replies, see "A/D request" in `docs/pmu.md`), but its idle-sleep path needs 15 minutes without input, so it does not explain this. Its commit message calls it the suspected cause; that was written before the user ruled out idle time.
 
