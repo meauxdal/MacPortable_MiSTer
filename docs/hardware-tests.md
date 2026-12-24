@@ -7,6 +7,12 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## PowerBook 140 blacks out at random, 2026-12-23
+
+- The user: “MacPowerBook140 seems to just go black randomly. I have it set to never sleep or turn off the hard drive so i'm not sure it has anything to do with that, but it is definitely a pattern for a few builds now.” “i'm very certain it's been right the whole time and the core just kind of randomly blacks out and dies”. A05 was loaded on Bedroom that evening. Idle time before the blackout, and whether a key brings the picture back, not stated.
+- The saved PRAM agrees with the user: `$70-$73` = `3C 3C 02 00`, a 15-minute timeout with "don't sleep when plugged in" set.
+- Suspected cause, not confirmed on hardware: the PMU model's A/D request came from timer 1 on channels 0-3, so battery status replies took up to 1.75 ms with the backlight dim, close to the ROM's timeout. A timed-out reply can read as "charger unplugged", which lets the idle sleep through. See "A/D request" in `docs/pmu.md`.
+
 ## Mouse after the lost-count fix, 2026-12-23
 
 - The user: “mouse is working well.” Tested on the PowerBook 160 only; the 140 and Portable are untested. RBF tag and mouse speed setting not stated; A13 (built 2026-12-22 22:19) is the first build with 70ea8cf and dd5d164.

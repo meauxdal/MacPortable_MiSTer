@@ -20,7 +20,9 @@
 //   $E0/$E1 P0 data/direction   $E2/$E3 P1   $E4/$E5 P2   $E8/$E9 P3
 //   $EA/$EB P4 (4 bits)         $EE IN port (read only)
 //   $EF A/D result (read clears the A/D request)
-//   $F2 A/D start (write)       $F3 A/D control: bits 2-0 channel
+//   $F2 A/D start (write)
+//   $F3 A/D control: bits 2-0 channel, bit 3 gives the shared request bit
+//       to the A/D converter instead of timer 1
 //   $F5 PWM enable (bit 0)
 //   $F9 timer 1/2 prescaler     $FA timer 1     $FB timer 2
 //   $FC timer X prescaler       $FD timer X
@@ -265,7 +267,7 @@ module m50753 #(parameter DUAL_ROM = 0)
 			if (tick12) begin
 				if (tmr1 <= 8'd1) begin
 					tmr1 <= tmr1latch;
-					intctrl[5] <= 1'b1;
+					if (!ad_control[3]) intctrl[5] <= 1'b1;
 				end else
 					tmr1 <= tmr1 - 8'd1;
 				if (tmr2 <= 8'd1) begin
@@ -284,12 +286,17 @@ module m50753 #(parameter DUAL_ROM = 0)
 					tmrx <= tmrx - 8'd1;
 			end
 
-			// A/D conversion: 72 us, about 71 CPU cycles; the request
-			// shares the timer 1 bit and is only raised when control
-			// bit 2 is set (as MAME has it)
+			// A/D conversion: 72 us, about 71 CPU cycles. Its request shares
+			// the timer 1 bit, and control bit 3 selects the converter as
+			// the source: every PMU firmware sets bit 3 before it starts a
+			// conversion and polls the request, on channels 0, 1, 5 and 7
+			// alike. MAME tests bit 2, a channel bit, so on channels 0-3
+			// the firmware waited for timer 1, up to 1.6 ms with the
+			// backlight dim. That nearly outlasts the 140 ROM's wait for
+			// the battery status, and the ROM ignores the error.
 			if (ce && ad_busy != 7'd0) begin
 				ad_busy <= ad_busy - 7'd1;
-				if (ad_busy == 7'd1 && ad_control[2])
+				if (ad_busy == 7'd1 && ad_control[3])
 					intctrl[5] <= 1'b1;
 			end
 
