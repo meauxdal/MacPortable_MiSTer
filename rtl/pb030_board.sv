@@ -130,7 +130,8 @@ module pb030_board #(
     wire [24:0] debug_trap;
     wire [63:0] debug_berr_frame;
     wire halted;
-    pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .SPLIT_CLOCK(SPLIT_CLOCK), .WITH_FPU(WITH_FPU)) cpu (
+    pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .SPLIT_CLOCK(SPLIT_CLOCK), .WITH_33MHZ(!PB140_ONLY),
+                .WITH_FPU(WITH_FPU)) cpu (
         .opcode_pc(opcode_pc), .halted(halted),
         .debug_d6(debug_d6), .debug_d7(debug_d7), .debug_trap(debug_trap),
         .debug_berr_frame(debug_berr_frame),

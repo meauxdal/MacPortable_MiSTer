@@ -8,6 +8,8 @@
 #   MODEL=1 sh sim/system/run.sh 2000      # backlit / PowerBook 100 ROM
 #   PB160_DIR=/path/to/MacPowerBook160 sh sim/system/run.sh 320
 #   STATUS=0 PB160_DIR=/path/to/MacPowerBook160 sh sim/system/run.sh 420 +keyboot
+#   STATUS=8000200000 PB160_DIR=... sh sim/system/run.sh    # PowerBook 165
+#   PB180=1 STATUS=10000200000 PB160_DIR=... sh sim/system/run.sh   # 180
 #   LINT_ONLY=1 TV525=1 sh sim/system/run.sh
 #
 # Needs verilator (5.x). Builds in $WORK (default
@@ -62,6 +64,7 @@ CPU_DEFINE=-DSIM_LEGACY_68000
 CPU_FILES=
 if [ -n "${PB160_DIR:-}" ]; then
 	CPU_DEFINE="-DTG68K_GHDL -DMAC_POWERBOOK_030 -DMAC_POWERBOOK_160"
+	[ "${PB180:-0}" = 0 ] || CPU_DEFINE="$CPU_DEFINE -DMAC_POWERBOOK_180"
 	ghdl -a --std=08 -fsynopsys "$R/tg68k/TG68K_Pack.vhd" "$R/tg68k/TG68K_ALU.vhd" \
 		"$R/tg68k/TG68K_PMMU_030.vhd" "$R/tg68k/TG68KdotC_Kernel.vhd"
 	ghdl synth --std=08 -fsynopsys --latches --out=verilog -gSR_Read=2 -gVBR_Stackframe=2 \

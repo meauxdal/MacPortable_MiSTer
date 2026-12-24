@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Elle Ball
 
 // The 68882 beside the split-clock 68030, as in the PowerBook 170.
-// +clock_id picks 25 MHz (1), 15.6672 MHz (0) or 7.8336 MHz (3). +nofpu
+// +clock_id picks 25 (1), 33 (2), 15.6672 (0) or 7.8336 MHz (3). +nofpu
 // leaves the 68882 out, as in the 140 and 145: the first F-line
 // instruction must then take vector 11.
 `timescale 1ps/1ps

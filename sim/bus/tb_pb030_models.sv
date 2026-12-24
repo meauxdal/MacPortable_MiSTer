@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Elle Ball
 
-// The 140's board, real PMU v2 firmware and Jaws ROM, once per model.
-// +model=1..4 is the 140, 145, 145B or 170 (rtl/pb030_models.sv).
-// +boot runs an unmodified ROM instead of pb140_models_rom.py's and logs
+// The 68030 PowerBook board, real PMU firmware and ROM, once per model.
+// +model=1..4 is the 140, 145, 145B or 170 (rtl/pb030_models.sv). Built with
+// NIAGARA defined, 5..7 is the 160, 165 or 180.
+// +boot runs an unmodified ROM instead of pb030_models_rom.py's and logs
 // where the CPU is until +ms=<n>.
 `timescale 1ps/1ps
 `include "rtl/sdram_map.vh"
-module tb_pb140_models;
+`ifdef NIAGARA
+`define FAMILY_140 0
+`else
+`define FAMILY_140 1
+`endif
+module tb_pb030_models;
     wire fast, kernel;
     pll_pb030 pll (.refclk(1'b0), .outclk(fast), .kernel_clk(kernel), .locked());
     reg clk = 0, phi = 0, reset_n = 0;
@@ -15,10 +21,11 @@ module tb_pb140_models;
     always @(posedge clk) phi <= !phi;
 
     reg [2:0] model = 1;
+    wire niagara;
     wire fpu_present, active_matrix;
     wire [1:0] clock_id;
     wire [3:0] ram_mb;
-    pb030_models models (.model(model), .enabled(), .niagara(), .fpu_present(fpu_present),
+    pb030_models models (.model(model), .enabled(), .niagara(niagara), .fpu_present(fpu_present),
                          .active_matrix(active_matrix), .clock_id(clock_id), .ram_mb(ram_mb));
 
     wire req, rd;
@@ -27,10 +34,10 @@ module tb_pb140_models;
     wire [1:0] sb;
     reg done = 0, granted = 0, vblank_n = 0;
     reg [15:0] q;
-    pb030_board #(.PB140_ONLY(1), .SPLIT_CLOCK(1), .WITH_FPU(1)) board (
+    pb030_board #(.PB140_ONLY(`FAMILY_140), .SPLIT_CLOCK(1), .WITH_FPU(1)) board (
         .clk(clk), .cpu_clk(fast), .kernel_clk(kernel), .phi1(phi),
         .clock_id(clock_id), .ram_mb(ram_mb), .fpu_present(fpu_present), .active_matrix(active_matrix),
-        .niagara(1'b0), .monitor(3'd0), .vsc_video_clk(1'b0), .vsc_vblank_toggle(1'b0),
+        .niagara(niagara), .monitor(3'd0), .vsc_video_clk(1'b0), .vsc_vblank_toggle(1'b0),
         .vsc_pixel_index(8'd0), .reset_n(reset_n), .auto_power(1'b1), .trace_mode(2'd0),
         .pmu_wr(1'b0), .pmu_write_bank(1'b0), .pmu_addr(13'd0), .pmu_word(16'd0), .timestamp(33'd0),
         .ps2_key(11'd0), .ps2_mouse(25'd0), .mouse_speed(2'd0), .storage_rdata(8'd0), .storage_ready(1'b1),
@@ -68,19 +75,23 @@ module tb_pb140_models;
     endfunction
 
     // Clocks per DBRA from the writes around each loop.
-    realtime mark [0:3];
+    realtime mark [0:3], mix [0:7];
     integer k;
-    always @(posedge clk) if (done && !rd && sw == 1)
+    always @(posedge clk) if (done && !rd && sw == 1) begin
         for (k = 0; k < 4; k = k + 1) if (sa == 'h809 + 2 * k) mark[k] <= $realtime;
+        for (k = 0; k < 8; k = k + 1) if (sa == 'h821 + 2 * k) mix[k] <= $realtime;
+    end
 
-    integer i, ms = 1500, want_full, want_low, full_ns, econo_ns;
+    integer i, ms = 1500, want_full, want_low, want_max, full_ns, econo_ns, spin_ns;
     initial begin
         if (!$value$plusargs("model=%d", i)) i = 1;
         model = i[2:0];
         void'($value$plusargs("ms=%d", ms));
         for (i = 0; i < 4194304; i = i + 1) ram[i] = 0;
         $readmemh("rom.hex", rom);
-        #1 $readmemh("pmu.hex", board.pmu.mcu.rom);
+        #1;
+        if (niagara) $readmemh("pmu.hex", board.pmu.mcu.second_rom.rom_hi);
+        else $readmemh("pmu.hex", board.pmu.mcu.rom);
         #1000000 reset_n = 1;
         if ($test$plusargs("boot")) begin
             for (i = 0; i < ms; i = i + 50) begin
@@ -93,23 +104,29 @@ module tb_pb140_models;
             $finish;
         end
         for (i = 0; i < 200 && long('h1028) == 0; i = i + 1) #5_000_000_000;
-        // One box flag serves all four. Only the FPU tells a 170 apart (Apple's
-        // 140/170 note, "Machine identification"). The speed routine calls 25
-        // the highest speed on every model.
-        want_full = clock_id != 0 ? 25 : 16;
+        // One box flag serves a whole family: $0F for the 140's, $1B for the
+        // 160's. Only the FPU tells a 170 apart (Apple's 140/170 note, "Machine
+        // identification"). The Jaws speed routine calls 25 the highest speed
+        // on every model.
+        want_max = clock_id == 2 ? 33 : 25;
+        want_full = clock_id == 2 ? 33 : clock_id == 1 ? 25 : 16;
+        spin_ns = clock_id == 2 ? 182 : clock_id == 1 ? 240 : 383;
         want_low = clock_id != 0 ? 16 : 8;
         full_ns = $rtoi((mark[1] - mark[0]) / 20000000.0);
         econo_ns = $rtoi((mark[3] - mark[2]) / 20000000.0);
         $display("model %0d: box %h, speeds %0d/%0d, Econo %0d/%0d, DBRA %0d and %0d ns, straps %h, RAM at 3 MB %h, end %h FP0 %h",
                  model, ram['h801][15:8], ram['h802], ram['h803], ram['h804], ram['h805],
                  full_ns, econo_ns, ram['h806][15:8], long('h1020), long('h1028), long('h1024));
-        if (ram['h801][15:8] != 'h0f) $fatal(1, "box flag");
-        if (ram['h802] != 25 || ram['h803] != want_full) $fatal(1, "speed");
-        if (ram['h804] != 25 || ram['h805] != want_low) $fatal(1, "Econo speed");
-        // Six clocks per DBRA at 25, 15.6672 and 7.8336 MHz
-        if (full_ns != (clock_id != 0 ? 240 : 383) || econo_ns != (clock_id != 0 ? 383 : 766))
+        if (ram['h801][15:8] != (niagara ? 'h1b : 'h0f)) $fatal(1, "box flag");
+        if (ram['h802] != want_max || ram['h803] != want_full) $fatal(1, "speed");
+        if (ram['h804] != want_max || ram['h805] != want_low) $fatal(1, "Econo speed");
+        $display("model %0d: ns per loop of ten ADD.L %0d, cached MOVE.L (A0),D0 %0d, MOVE.L D0,(A0) %0d, MULU.W %0d",
+                 model, $rtoi((mix[1] - mix[0]) / 1000000.0), $rtoi((mix[3] - mix[2]) / 1000000.0),
+                 $rtoi((mix[5] - mix[4]) / 1000000.0), $rtoi((mix[7] - mix[6]) / 1000000.0));
+        // Six clocks per DBRA at 33, 25, 15.6672 and 7.8336 MHz
+        if (full_ns != spin_ns || econo_ns != (clock_id != 0 ? 383 : 766))
             $fatal(1, "CPU clock");
-        if (ram['h806][15:8] != {6'd0, !active_matrix, clock_id != 0}) $fatal(1, "straps");
+        if (ram['h806][15:8] != (niagara ? {7'd1, clock_id == 2} : {6'd0, !active_matrix, clock_id != 0})) $fatal(1, "straps");
         if (long('h1020) != (ram_mb > 3 ? 32'ha5a55a5a : 32'hffffffff)) $fatal(1, "RAM size");
         if (long('h1028) != (fpu_present ? 32'h600d : 32'hde000b)) $fatal(1, "FPU presence");
         if (fpu_present && long('h1024) != 7) $fatal(1, "FPU result");

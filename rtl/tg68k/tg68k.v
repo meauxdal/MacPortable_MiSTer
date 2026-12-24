@@ -146,6 +146,7 @@ module tg68k #(
   input         cdis,                  // CDIS* asserted (VIA2 PB0 low): the caches disabled
   input   [1:0] coff,                  // {instruction cache off, data cache off}: the JTAG experiment (KNOWN ISSUES 20)
   input         pace_en,               // hold each instruction to the 68030's time (plan 1.17.5); low: unpaced
+  input         pace_33,               // KCLK: pace as a 33 MHz 68030 on the 25 MHz clk_k (THE 33 MHz PACE, below)
   input         post_en,               // the write pending buffer (plan 1.17.7); low: every write waited for
   input         xc_en,                 // XCACHE: the card enabled (/CENABLE asserted, a card fitted)
   input         xc_flush,              // XCACHE: /CFLUSH asserted
@@ -955,6 +956,26 @@ module tg68k #(
   reg  [29:0] p_last_la; // the last data cycle's long address ...
   reg   [1:0] p_last_ds; //   ... and port size
   reg         p_last_d;  //   ... and that it was a data cycle
+  // THE 33 MHz PACE (KCLK only: the PowerBook 165 and 180).  clk_k stays at
+  // 25 MHz, which the kernel meets with room to run ahead of the pace, and
+  // the pace counts 33 clocks in every 25: 8 of 25 count as two, an
+  // instruction's own and its bus cycles' alike.  An instruction held for
+  // its budget and released by the first half of such a pair hands the
+  // other to the next one (kk_ovr), so the average is 33 MHz.  Bus cycles
+  // keep the time they take.
+  // pace_33 low: the counts step by one, as before.
+  reg         p_x33;     // the clock ending at the next phi1 counts as two
+  reg   [4:0] p_frac;    // ... in 25ths
+  wire        p_x = (KCLK != 0) && p_x33;
+  wire        p_ovr;     // the release's own second count is the next instruction's
+  wire  [5:0] p_frac_n = {1'b0, p_frac} + 6'd8;
+  always @(posedge clk or negedge reset_n)
+    if (!reset_n) begin p_x33 <= 1'b0; p_frac <= 5'd0; end
+    else if (!pace_33) begin p_x33 <= 1'b0; p_frac <= 5'd0; end
+    else if (phi1) begin
+      p_x33  <= (p_frac_n >= 6'd25);
+      p_frac <= (p_frac_n >= 6'd25) ? p_frac_n[4:0] - 5'd25 : p_frac_n[4:0];
+    end
   wire        d_ea_on, d_ea_ophead;
   wire  [4:0] d_ea_h, d_op_h;
   wire  [1:0] d_ea_t, d_op_t, d_br, d_mvm;
@@ -1047,7 +1068,9 @@ module tg68k #(
   wire [31:0] pk_pc_n  = pk_rel ? k_opcode_pc : p_pc;
   wire  [2:0] pk_ilen  = (d_br == 2'd2) ? 3'd4 : (p_op_n[7:0] == 8'h00) ? 3'd4 : (p_op_n[7:0] == 8'hFF) ? 3'd6 : 3'd2;
   wire        pk_rel_n = pk_rel ? !k_go : (k_go && k_decode) ? 1'b0 : kk_rel;
-  wire  [8:0] pk_cnt_n = pk_rel ? 9'd1 : (p_cnt != 9'h1FF) ? p_cnt + 9'd1 : p_cnt;
+  wire  [8:0] p_cnt_1  = {7'd0, p_x | p_ovr, ~(p_x ^ p_ovr)};             // a release: 1, and one more each for p_x and p_ovr
+  wire  [9:0] p_cnt_s  = {p_cnt, p_x} + {9'd1, p_x};                      // p_cnt + 1 + p_x, above its low bit
+  wire  [8:0] pk_cnt_n = pk_rel ? p_cnt_1 : (p_cnt >= 9'h1FE) ? 9'h1FF : p_cnt_s[9:1];
   wire        pk_sat   = !pk_rel && (p_cnt >= 9'h1FE);                    // pk_cnt_n at its ceiling: due (p_due, above)
   // the tail and credits after P
   // (p_tail_q: p_tail_s as it stands at this P, registered at the phi2 edge
@@ -1093,6 +1116,17 @@ module tg68k #(
       kk_pgo_pn <= pk_rel_n || ({1'b0, pk_cnt_n} >= pk_bpn) || pk_sat || !pace_en;
       kk_op <= p_op_n; kk_pcl <= pk_pc_n + {29'd0, pk_ilen}; kk_br <= (d_br != 2'd0); kk_rel <= pk_rel_n;
     end
+  // the 33 MHz pace: an instruction held at this P and due after it with a
+  // count to spare did not need the clock's second count
+  reg         kk_ovr_t, kk_ovr_n;
+  wire        pk_ovr   = p_x && k_decode && !kk_rel && !p_go_rel;
+  assign      p_ovr    = (KCLK != 0) && (kc_taken ? kk_ovr_t : kk_ovr_n);
+  always @(posedge clk_k or negedge reset_n)
+    if (!reset_n) begin kk_ovr_t <= 1'b0; kk_ovr_n <= 1'b0; end
+    else begin
+      kk_ovr_t <= pk_ovr && ({1'b0, pk_cnt_n} > pk_bpt);
+      kk_ovr_n <= pk_ovr && ({1'b0, pk_cnt_n} > pk_bpn);
+    end
   // the profile (dbg_pace): the instruction running ends at its release
   wire        p_release = phi1 && k_decode && !p_rel && p_go_rel;
   assign      dbg_pace  = {p_release, r_row, p_cnt, p_budget, p_fcred};
@@ -1121,12 +1155,12 @@ module tg68k #(
       p_xcred <= 8'd0; pb_old <= 1'b0;
       p_cyc <= 7'd0; p_cont <= 1'b0; p_last_la <= 30'd0; p_last_ds <= 2'b00; p_last_d <= 1'b0;
     end else begin
-      if ((!KCLK || phi1 || phi2) && s != 3'd0 && p_cyc != 7'h7F) p_cyc <= p_cyc + 7'd1;
+      if ((!KCLK || phi1 || phi2) && s != 3'd0) p_cyc <= (p_cyc >= 7'h7E) ? 7'h7F : p_cyc + 7'd1 + {6'd0, p_x};
       if (phi1) begin
-        if (p_cnt != 9'h1FF) p_cnt <= p_cnt + 9'd1;
+        p_cnt <= (p_cnt >= 9'h1FE) ? 9'h1FF : p_cnt_s[9:1];
         if (k_decode && !p_rel && p_go_rel) begin                         // the release
           p_op <= k_opcode; p_pc <= k_opcode_pc; p_tail <= (p_tail_n > 10'd63) ? 6'd63 : p_tail_n[5:0];
-          p_cnt <= 9'd1; p_rcred <= 8'd0; p_wcred <= 8'd0; p_fcred <= 8'd0;     // this clock is the instruction's first
+          p_cnt <= p_cnt_1; p_rcred <= 8'd0; p_wcred <= 8'd0; p_fcred <= 8'd0;     // this clock is the instruction's first
           p_xcred <= 8'd0; if (post) pb_old <= 1'b1;                       // a write still posted is the instruction before's
           p_rel <= !k_clkena;                                              // an internal beat steps now
         end else if (k_clkena && k_decode) p_rel <= 1'b0;                  // the decode beat taken

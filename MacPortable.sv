@@ -120,8 +120,10 @@ localparam CONF_STR = {
 	// held the old 68000/68010/68020 choice and are free; a saved config
 	// may still have them set, so a new option there must treat that as
 	// harmless.
-	`ifdef MAC_POWERBOOK_160
-	// The Quartus revision fixes the board model.
+	`ifdef MAC_POWERBOOK_180
+	"O[40:39],Model,PowerBook 160,PowerBook 165,PowerBook 180;",
+	`elsif MAC_POWERBOOK_160
+	"O[40:39],Model,PowerBook 160,PowerBook 165;",
 	`elsif MAC_POWERBOOK_030
 	"O[41:39],Model,Default (140),PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170,PowerBook 160,PowerBook 165,PowerBook 180;",
 	`else
@@ -236,7 +238,15 @@ wire [3:0] pb030_model_ram;
 `ifdef MAC_POWERBOOK_030
 assign pb030_enable = 1'b1;
 `ifdef MAC_POWERBOOK_160
-wire [2:0] pb030_model = 3'd5;
+// The 180 needs the 68882, which MAC_POWERBOOK_180 builds in. Anything not
+// on the menu is a 160.
+`ifdef MAC_POWERBOOK_180
+localparam PB160_FPU = 1;
+`else
+localparam PB160_FPU = 0;
+`endif
+wire [2:0] pb030_model = status_pb030_model[1:0] == 2'd1 ? 3'd6 :
+                         status_pb030_model[1:0] == 2'd2 && PB160_FPU ? 3'd7 : 3'd5;
 `else
 wire [2:0] pb030_model = status_pb030_model == 0 ? 3'd1 : status_pb030_model;
 `endif
@@ -853,7 +863,7 @@ end
 // PRAM block has no such state, so it stays out of their menu mask.
 wire osd_pending = (status[31] != status_floppy_disconnected) |
 `ifdef MAC_POWERBOOK_160
-                   vsc_monitor_pending;
+                   vsc_monitor_pending | (status[40:39] != status_pb030_model[1:0]);
 `elsif MAC_POWERBOOK_030
                    vsc_monitor_pending | (status[41:39] != status_pb030_model);
 `else
@@ -1492,7 +1502,7 @@ pll_pb030 pb030_pll (
 );
 
 `ifdef MAC_POWERBOOK_160
-pb030_board #(.WITH_FPU(0), .SPLIT_CLOCK(1)) powerbook (
+pb030_board #(.WITH_FPU(PB160_FPU), .SPLIT_CLOCK(1)) powerbook (
 	.trace_mode(status[47:46]),
 `else
 pb030_board powerbook (

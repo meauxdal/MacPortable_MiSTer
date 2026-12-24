@@ -137,7 +137,40 @@ One RBF covers the four Jaws models. OSD **Model** (status bits 40:39) is taken 
 - Since these models were added, the 140 runs its CPU like the 160: a 50 MHz bus and a 25 MHz kernel clock, with kernel clocks skipped for the slower speeds. Before that (A07 and older) it ran from the 31.3344 MHz board clock. In simulation the 140's code runs at the same speed on both, but VIA polling loops run twice as fast: the ROM's own calibration (`TimeVIADB`, `$CEA`) reads 780 instead of 391. The ROM scales its PMU timeouts by it, and repeated `$69` status reads gave no errors at either CPU speed.
 - The 68882's enable is `phi2` there, and `rtl/pb030_cpu.sdc` gives its arithmetic unit two 50 MHz clocks, both as on the 25 MHz IIci.
 
-`PB140_DIR=<folder with boot0.rom and boot2.rom> sh sim/bus/run-pb140-models.sh` checks every model against the real ROM and PMU firmware: identification, the ROM's speed routine, measured CPU speed, Econo, straps, RAM size and the FPU. `sh sim/bus/run-pb160-cpu.sh` checks the clocks and the 68882 without any ROM. Both run in WSL.
+`PB140_DIR=<folder with boot0.rom and boot2.rom> sh sim/bus/run-pb030-models.sh` checks every model against the real ROM and PMU firmware: identification, the ROM's speed routine, measured CPU speed, Econo, straps, RAM size and the FPU. `sh sim/bus/run-pb160-cpu.sh` checks the clocks and the 68882 without any ROM. Both run in WSL.
+
+## PowerBook 160, 165 and 180
+
+`MacPowerBook160.qpf` covers the three Niagara models. OSD **Model** (status bits 40:39) is taken at reset, and `rtl/pb030_models.sv` holds the settings. The 180 is on the menu only when `MAC_POWERBOOK_180` is defined (below).
+
+| Model | CPU, power saving | RAM | 68882 | `$50FB6000` speed ID | LCD | Gestalt machine |
+| --- | --- | --- | --- | --- | --- | --- |
+| 160 | 25, 16 MHz | 4 MB | no | 2 | FSTN | 34 |
+| 165 | 33, 16 MHz | 4 MB | no | 3 | FSTN | 84 |
+| 180 | 33, 16 MHz | 4 MB | yes, 33 MHz | 3 | active matrix | 33 |
+
+- Everything but the speed ID is from Apple's developer notes ("Macintosh PowerBook 160 and 180", and "Macintosh PowerBook 165"). All three have a 640 x 400 LCD with 16 grays, the same 256-color video output and room for 14 MB. The core has only the 4 MB on the board.
+- The three use the same ROM (`E33B2724`) and PMU v3 firmware (MAME 0.289's set definitions, by SHA-1; the 160/180 note says the Power Manager hardware is the 140's).
+- The speed ID is from the ROM: its speed routine at `$408B47A0` masks `$50FB6000` with 3 and looks up 16, 20, 25 or 33 MHz. Bit 1 of `$50F84000` selects 16 MHz there. The exact 15.6672 MHz is inferred from the 140 family.
+- The ROM has one product entry for all three, with box flag `$1B`, which is the 180's Gestalt value (box flag plus 6). That the 160 and 165 get their own values from system software is inferred; it has not been seen running.
+- The GSC's panel ID (register 1) picks one of eight register sets at `$4088ADAA`. The core answers 5 for every model. Which ID each panel gave is not known, and the core draws the same picture for all of them.
+
+**33 MHz is a paced speed, not a 33 MHz clock.** The 160's last build (A15) reports 29.5 MHz as the limit of the 68030 kernel's clock and 63.3 MHz for the bus clock beside it, where a real 33 MHz needs 33 and 66. So the clocks stay at 25 and 50 MHz for every model, with no new crossing and no new timing exception. The kernel runs ahead of a real 68030 and is held to the manual's instruction times by the pace in `rtl/tg68k/tg68k.v`. For the 165 and 180 that pace counts 33 clocks in every 25 (`pace_33`). With the pace off or at 25 MHz the counters step as before.
+
+| ns per pass, simulated | 160 | 165, 180 |
+| --- | --- | --- |
+| Cached `DBRA` (6 clocks) | 240 | 182 |
+| Ten cached `ADD.L D0,D1` and a `DBRA` | 1047 | 795 |
+| Ten `MOVE.L (A0),D0` from the data cache and a `DBRA` | 2248 | 1705 |
+| Ten `MULU.W D0,D1` and a `DBRA` | 11447 | 8673 |
+| Ten `MOVE.L D0,(A0)` to RAM and a `DBRA` | 9137 | 9137 |
+
+- Code that waits for RAM, ROM or I/O runs no faster than on the 160. The core's memory is the limit there on every model.
+- The 180's 68882 runs at 25 MHz, because its enable is the CPU's own 25 MHz phase.
+
+**Room for the 180.** The 160 took 33,978 of 41,910 ALMs in A15, and the 68882 5,441 in the 140 core's A08 build. With a few dozen for the pace, expect about 34,000 without the 68882 and 39,500 (94%) with it. A08 routed at 38,114 with 91% peak vertical wiring use. A 40,003 ALM build of the retired all-model project failed on congestion at 99%. So the 180 is off by default, and the project builds the 160 and 165. To try it, uncomment `MAC_POWERBOOK_180` in `MacPowerBook160.qsf`. If that does not route, removing `pb160_trace` saves about 470 ALMs.
+
+`PB160_DIR=<folder with boot0.rom and boot2.rom> sh sim/bus/run-pb030-models.sh` runs the same checks as for the 140 family on all three models, and prints the times above. In `sim/system/run.sh` the unmodified ROM ran for 3 seconds of machine time on each model. All three finished the ROM checksum, identified the board, played the chime and were writing patterns through RAM (code at `$408477F4`), with the LCD still blank and the same 101 bus errors from probing. The 160's first second matched the previous RTL access for access. No model has been simulated as far as a disk, and the 165 and 180 have not been built or tried on hardware.
 
 ## PowerBook 140 blackout trace
 

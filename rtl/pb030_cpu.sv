@@ -6,6 +6,7 @@
 module pb030_cpu #(
     parameter BOARD_CLOCK = 0,
     parameter SPLIT_CLOCK = 0,
+    parameter WITH_33MHZ = 1,
     parameter WITH_FPU = 1
 ) (
     input  wire        clk,
@@ -143,6 +144,9 @@ module pb030_cpu #(
         end
     end
 
+    // The kernel's clock is never above 25 MHz. At 33 MHz the pace counts
+    // 33 clocks in 25 instead, so only code held up by the bus is slower.
+    wire pace_33 = SPLIT_CLOCK && WITH_33MHZ && clock_sync == 2'd2;
     // Fewer cached translations save logic while retaining the page walker.
     wire [56:0] debug_exception;
     assign {debug_trap, opcode_pc} = debug_exception;
@@ -153,7 +157,7 @@ module pb030_cpu #(
         .cpu_din(fpu_cs ? fpu_rdata : result[34:3]),
         .dsack_n(fpu_cs && fpu_enabled ? fpu_ack : reply_valid ? result[2:1] : 2'b11),
         .berr((fpu_cs && !fpu_enabled) || (reply_valid && result[0])), .cbreq(), .cback(1'b0),
-        .ipl_n(ipl_sync), .cdis(cache_disable), .coff(2'b00), .pace_en(1'b1), .post_en(1'b0),
+        .ipl_n(ipl_sync), .cdis(cache_disable), .coff(2'b00), .pace_en(1'b1), .pace_33(pace_33), .post_en(1'b0),
         .xc_en(1'b0), .xc_flush(1'b0), .xc_big(1'b0), .dbg_xc(),
         .reset_out_n(core_reset_out), .halted(halted),
         .dbg_berr_frame(debug_berr_frame),
@@ -192,7 +196,8 @@ endmodule
 // Decide each whole pair one cycle ahead so HALT never strands a half cycle.
 module pb030_phases (
     input wire fast_clk, kernel_clk, run,
-    input wire [1:0] clock_id,  // 0: 15.6672 MHz, 3: 7.8336 MHz, else 25 MHz
+    // 0: 15.6672 MHz, 3: 7.8336 MHz, else 25 MHz (33 MHz is the pace's)
+    input wire [1:0] clock_id,
     output reg phi1 = 0, phi2 = 0,
     output wire clk_k
 );

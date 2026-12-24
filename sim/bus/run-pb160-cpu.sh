@@ -33,5 +33,5 @@ second=$!
 wait $first
 wait $second
 timeout 10s tb_pb160_cpu/Vtb_pb160_cpu
-for id in 1 0 3; do timeout 20s tb_pb030_fpu/Vtb_pb030_fpu +clock_id=$id; done
+for id in 1 2 0 3; do timeout 20s tb_pb030_fpu/Vtb_pb030_fpu +clock_id=$id; done
 timeout 10s tb_pb030_fpu/Vtb_pb030_fpu +nofpu
