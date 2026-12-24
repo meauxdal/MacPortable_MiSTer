@@ -120,3 +120,26 @@ Both PMU handshake pins are active low. `NNN` counts acknowledged board transfer
 `sim/system/run.sh [ms]` runs the real `MacPortable.sv` top under Verilator in WSL, with the real Mac ROM and PMU firmware from `rom/`. `sim/system/stubs.sv` stands in for the PLL, `hps_io` (which plays Main's boot ROM downloads), and the SDRAM, and GHDL converts `rtl/via6522.vhd` for the sim only. It needs `verilator` 5.x and `ghdl`, builds in `~/macportable_syssim`, and runs about 13 ms of simulated time per second before the 68000 starts, a little slower after. Power on is Automatic, so the 68000 starts at about 0.7 s; the self-tests run until about 4.7 s and the disk search starts at about 5 s. `MODEL=1` selects the backlit / PowerBook 100 ROM.
 
 It leaves three files in the build folder: `io.log` (every 68000 I/O access, repeats folded, with the nearest program fetch), `pc.log` (the busiest 256-byte code pages per 50 ms, so a stall shows as one page taking every fetch) and `screen.pbm` (video RAM at the end). Declare registers with initializers at module scope, not inside `always` blocks: Verilator reinitializes a block-local declaration on every pass, unlike Quartus.
+
+## PowerBook 140 blackout trace
+
+`rtl/pb140_trace.sv` freezes the machine state when the LCD blanks after running, or when the CPU halts, and draws it over the top of the screen until the LCD next comes on. It is on by default. OSD Advanced, "Blackout Trace" has Automatic, Show Now (a live view for checking it) and Off. A normal Sleep or Shut Down shows it too.
+
+Each row is four groups of 8 hex digits.
+
+| Row | Contents |
+| --- | --- |
+| 1 | Flags `B14KHSRP`, CPU opcode PC, CPU address, `00` and PMU RAM `$2C-$2E` |
+| 2 | Last 8 PMU command bytes (writes to `$11`, two groups, newest right), PMU `$13-$16` (command arguments), PMU `$21-$24` (battery status, level, temperature, charge state) |
+| 3 | Last 8 PMU jumps, by the address before each, newest right |
+| 4 | Last two CPU exceptions, newest right: vector, `00`, opcode, then PC. A-line traps and interrupts are left out |
+
+| Flag digit | Meaning, bit 3 to bit 0 |
+| --- | --- |
+| K | 1 LCD blanked, 2 CPU halted, 3 shown by hand |
+| H | Bit 0: CPU double fault halt |
+| S | Bit 1: CPU address strobe inactive, bit 0: sound off |
+| R | Board reset released, PMU's CPU reset released, PMU's CPU halt released, power requested |
+| P | Unused, LCD blanked, PMREQ pin, PMACK pin |
+
+Reading row 2: commands ending `7E70` with `4D415454` (`MATT`) are a proper power-off, asked for by the Mac. `7E70AA` is a power-off command with a wrong signature: PMU v2 replies with an error and powers off anyway (`$F2A3-$F2B9`, confirmed in simulation). `7F` is Sleep. Without `7E` or `7F` at the end, the PMU acted by itself and row 3 shows from where: `EAD7` is the dead battery check, `E94B-E953` the power switch. R below 8 means the whole board was reset.

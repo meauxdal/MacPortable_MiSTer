@@ -83,6 +83,9 @@ module pb030_board #(
     wire peripheral_reset_n, pmu_halt_n, pmu_reset_n, power_cycle;
     wire pmreq_n, pmack_n, via_cb1, via_test, via_irq_n, misc_irq, sound_irq;
     wire disp_blank, sound_off, rtc_1hz;
+    wire pmu_ram_wr, pmu_rom_rd;
+    wire [15:0] pmu_mcu_addr;
+    wire [7:0] pmu_ram_data;
     wire adb_host_n, adb_dev_n, anykey;
     wire [7:0] pmu_data, via_data, misc_pb;
     reg power_requested;
@@ -115,7 +118,8 @@ module pb030_board #(
         .anykey(anykey), .adb_dev_n(adb_dev_n), .adb_host_n(adb_host_n),
         .pmreq_n(pmreq_n), .via_data(via_data), .pmu_data(pmu_data), .pmack_n(pmack_n),
         .via_cb1(via_cb1), .via_test(via_test), .cpu_halt_n(pmu_halt_n), .cpu_reset_n(pmu_reset_n),
-        .disp_blank(disp_blank), .sound_off(sound_off)
+        .disp_blank(disp_blank), .sound_off(sound_off),
+        .ram_wr(pmu_ram_wr), .rom_rd(pmu_rom_rd), .mcu_addr(pmu_mcu_addr), .ram_data(pmu_ram_data)
     );
     adb_bus adb (
         .clk(clk), .reset(!reset_n), .host_n(adb_host_n), .dev_n(adb_dev_n),
@@ -247,9 +251,25 @@ module pb030_board #(
             assign lcd_luma = gsc_luma;
         end
     endgenerate
+    wire lcd_pixel;
+    generate
+        if (PB140_ONLY) begin : blackout_trace
+            pb140_trace trace (
+                .clk(clk), .mode(trace_mode), .reset_n(reset_n), .pmu_reset_n(pmu_reset_n),
+                .pmu_halt_n(pmu_halt_n), .power_requested(power_requested),
+                .disp_blank(disp_blank), .sound_off(sound_off), .pmreq_n(pmreq_n), .pmack_n(pmack_n),
+                .pmu_ram_wr(pmu_ram_wr), .pmu_rom_rd(pmu_rom_rd), .pmu_addr(pmu_mcu_addr),
+                .pmu_ram_data(pmu_ram_data), .opcode_pc(opcode_pc), .debug_trap(debug_trap),
+                .halted(halted), .as_n(as_n), .addr(addr),
+                .de(mono_de), .vblank_n(mono_vblank_n), .pixel(mono_pixel), .luma(lcd_pixel)
+            );
+        end else begin : no_blackout_trace
+            assign lcd_pixel = mono_pixel;
+        end
+    endgenerate
     assign {hsync, vsync, vblank_n, de, luma} = niagara ?
            {gsc_hs, gsc_vs, gsc_vblank_n, gsc_de, lcd_luma} :
-           {mono_hs, mono_vs, mono_vblank_n, mono_de, {8{mono_pixel}}};
+           {mono_hs, mono_vs, mono_vblank_n, mono_de, {8{lcd_pixel}}};
     // Jaws exposes the shared 32 KiB LCD RAM on a 16-bit port.
     assign mono_select = board_reset_n && device_start && display && !niagara;
     assign mono_addr = addr[14:1];
