@@ -17,7 +17,7 @@ The user runs the same two tests every time unless noted:
 - The saved PRAM agrees with the user: `$70-$73` = `3C 3C 02 00`, a 15-minute timeout with "don't sleep when plugged in" set.
 - The user: “pressing a key does not bring it back either.” By the PMU v2 firmware, a key wakes the Mac from sleep, and with Power on at Key press (the saved setting) a key starts it after a board reset. After a PMU power-off with the charger connected only the power button works (`$F33C`), and the core never presses it again. That leaves a PMU power-off, a stuck PMU or a dead CPU.
 - Not idle sleep. The user, later the same evening: “it has nothing to do with contiguous idle time”, “i was actively moving the mouse the most recent time before i started this session”.
-- Cause unknown. a3a39ca fixed a real PMU timing bug found while looking (slow battery status replies, see "A/D request" in `docs/pmu.md`), but its idle-sleep path needs 15 minutes without input, so it does not explain this. Its commit message calls it the suspected cause; that was written before the user ruled out idle time.
+- Cause unknown. 3934bdd fixed a real PMU timing bug found while looking (slow battery status replies, see "A/D request" in `docs/pmu.md`), but its idle-sleep path needs 15 minutes without input, so it does not explain this. Its commit message calls it the suspected cause; that was written before the user ruled out idle time.
 - Later the same evening, on Battleship: “it runs until the end of the first turn then dies”, then corrected: “Battleship crashes after the first turn”, “the blackout both happened after a crash earlier, but this most recent time, it was before i even got to start a new game”. So the crash and the blackout are two symptoms, and a crash is not needed for a blackout. The game is Battleship 1.2.2 (1992) on the 140's 40 MB disk, System 7.0.1 with System 7 Tuner. Core A05, loaded at 20:25.
 - The user suspected the changed PowerBook settings, since a full system install over many disks ran without a blackout. First reported as 7.1 Pro, then corrected: “PB140 has a long install, it may not have been on 7.1 Pro, which i mixed up with 160. it was probably 7.0 that looks like what is installed.” The 140's image has 7.0.1, the 160's has 7.1. So a long install did run on the 140, presumably before the settings were changed.
 - By the 140 ROM (`$88946`), the saved settings only lengthen the two sleep timeouts (15 minutes instead of 8 for the system and 4 for the disk) and skip both while plugged in (`$72` bit 1, “Stay awake when plugged in”). They turn on no extra code path. PMU v2's battery thresholds in its RAM `$72-$73` are not these PRAM bytes. Idle CPU power cycling runs with the default and the saved settings alike, after 2 seconds without activity; only `$72` bit 0 turns it off.
@@ -26,22 +26,22 @@ The user runs the same two tests every time unless noted:
 - The reset did not help. The user, about 22:08: “it just happened again while trying to load the game "a-train"”. Still A05, with default PRAM (`$70-$73` = `20 10 00 00`). The disk shows that boot at 22:07:47 and its last write at 22:08:14, so the blackout came within about a minute of startup, during a program launch. That rules out the PowerBook settings and idle sleep, and makes idle power cycling unlikely. The A-Train floppy image was mounted.
 - PMU v2 powers off on command `$7E` even when its `MATT` signature is wrong (confirmed in simulation), so one corrupted or out-of-step byte, or a crashed program, could cause this. Not shown on hardware. The blackout trace (`docs/development.md`) will tell these apart.
 - No blackout later that night. The user: “Black screen seems gone. i played A-Train for a good 10 minutes with no issues this time.” PRAM wiped, Power on changed from Key press to Automatic and saved (23:00), booted from the usual 7.0.1 disk. No trace, since nothing went black. The user did not name the build; the file times point to A07 (on Bedroom from 22:50, PRAM saved 22:57, settings saved 23:00).
-- A07 has the PMU A/D fix (a3a39ca) and the blackout trace (5722fc3); every reported blackout with a known build was on A05, without either. So the build changed as well as the setting. By the RTL and PMU v2, the Power on setting only matters until the Mac has started: after that `power_requested` stays high in both modes. The A/D fix is therefore the better candidate, but how it would cause a power-off is not shown, and ten minutes does not prove a random fault gone.
+- A07 has the PMU A/D fix (3934bdd) and the blackout trace (c3f2cb2); every reported blackout with a known build was on A05, without either. So the build changed as well as the setting. By the RTL and PMU v2, the Power on setting only matters until the Mac has started: after that `power_requested` stays high in both modes. The A/D fix is therefore the better candidate, but how it would cause a power-off is not shown, and ten minutes does not prove a random fault gone.
 
 ## Mouse after the lost-count fix, 2026-12-23
 
-- The user: “mouse is working well.” Tested on the PowerBook 160 only; the 140 and Portable are untested. RBF tag and mouse speed setting not stated; A13 (built 2026-12-22 22:19) is the first build with 70ea8cf and dd5d164.
+- The user: “mouse is working well.” Tested on the PowerBook 160 only; the 140 and Portable are untested. RBF tag and mouse speed setting not stated; A13 (built 2026-12-22 22:19) is the first build with 5a2bab5 and 90b40b5.
 
 ## PowerBook 160 boots, 2026-12-22
 
-- The user: “it works now, and because we were blocked here so long, it works very well already. no issues detected other than the mouse is jerky.” The RBF tag was not stated; A12 (built 20:59, after 1f64d00) is the first build with the slot E fix and is on both MiSTers.
+- The user: “it works now, and because we were blocked here so long, it works very well already. no issues detected other than the mouse is jerky.” The RBF tag was not stated; A12 (built 20:59, after 3f9e6fb) is the first build with the slot E fix and is on both MiSTers.
 - Mouse Speed Divisor was 2 in this test: “it's just a bit jerkier than it is with no scaling.” The setting was not saved, so config files don't show it.
 
 ## PowerBook 160 boot trace, 2026-12-22
 
-- The 160 still stops at the gray screen in the ROM's serial monitor. RBF tag not stated; the bus error row format needs 9cbbfca or later (A10). [Capture](hw/160-trace-20261222.webp), taken 19:11:44.
+- The 160 still stops at the gray screen in the ROM's serial monitor. RBF tag not stated; the bus error row format needs d79611d or later (A10). [Capture](hw/160-trace-20261222.webp), taken 19:11:44.
 - Row 3: `40802310 00000001 0000000F 40802826`. Row 4: `EB02177C 00003F4E FEE00021 00030115`.
-- A11 at 20:38:40 shows the same rows 3 and 4. Its build started at 19:43, before the slot E fix (1f64d00) was in the files, so it does not test that fix.
+- A11 at 20:38:40 shows the same rows 3 and 4. Its build started at 19:43, before the slot E fix (3f9e6fb) was in the files, so it does not test that fix.
 
 ## System 7 boots stall; phantom disk gone (reported 2026-12-05)
 
@@ -69,9 +69,9 @@ The user runs the same two tests every time unless noted:
 
 - The user reports that booting from SCSI with the internal floppy disconnected cleared the recurring dialog: “um, that worked immediately. so, now we can actually test the machine.”
 - The user also confirmed the connected result: “we know for sure the floppy, when connected, does the phantom disk issue.”
-- The external floppy mechanism has been disabled in source since `56bad80`. The diagnostic setting was added in `eaff1ec`. The exact RBF tag was unspecified.
+- The external floppy mechanism has been disabled in source since `cf02c01`. The diagnostic setting was added in `6bb1a0e`. The exact RBF tag was unspecified.
 
-## A10 (0f64473, VIA PB4 drive select), 2026-12-01
+## A10 (8594e17, VIA PB4 drive select), 2026-12-01
 
 - Floppy: reaches the Finder. The phantom second "System Tools" icon is gone; only one System Tools icon shows.
 - SCSI: now boots to the Finder (on A09 and earlier it hung early in the loading bar). The desktop shows "Macintosh HD" only.
@@ -80,7 +80,7 @@ The user runs the same two tests every time unless noted:
 - Floppy 2 (OSD slot S3) has never had an image mounted in any test. The user does not want a second drive attached during development, and believed it was disabled; the build still has `EXT_DRIVE(1)` and the OSD entry. Don't change that without the user's go-ahead.
 - Reference: MAME 0.275 macprtb booting the same 6.0.8 image shows no unreadable dialog by 70 s (only its own PB4 phantom), so the dialog comes from the core. Re-run on MAME 0.289 (2026-12-01): the same result, the Finder with two System Tools icons and no dialog at 70 s.
 
-## A09 (1b6bd60, SCC fix) and earlier
+## A09 (1f4efaa, SCC fix) and earlier
 
 - Floppy: reaches the Finder, then a phantom second "System Tools" icon appears, and the same repeating "This disk is unreadable: Do you want to initialize it?" dialogs.
 - SCSI: Mac OS 7.5 hangs early in the loading bar.

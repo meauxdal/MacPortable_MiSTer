@@ -1,6 +1,6 @@
 # Macintosh Portable for [MiSTer](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
 
-A work-in-progress core for the Apple Macintosh Portable (1989), its backlit revision and the PowerBook 100, based on MacPlus_MiSTer. It runs the real Mac ROM and the real Power Manager firmware. The Portable can boot to the System 7.5 Finder from SCSI with the internal floppy disconnected in the OSD.
+A work-in-progress core for the Apple Macintosh Portable (1989), its backlit revision and the PowerBook 100, originally forked from [MacPlus_MiSTer](https://github.com/MiSTer-devel/MacPlus_MiSTer). It runs the real Mac ROM and the real Power Manager firmware. The Portable can boot to the System 7.5 Finder from SCSI with the internal floppy disconnected in the OSD.
 
 ## ROMs
 
@@ -18,7 +18,7 @@ Each core looks in its own directory under `/media/fat/games`. Install all seven
 
 Run `python scripts/powerbook-firmware.py "path/to/originals" local --install all` with an existing staging directory named `local`. The tool checks sizes and SHA-1s before writing, creates the three family directories and refuses to overwrite files. Replace `all` with one directory name to stage just that family.
 
-The OSD shows **Check** messages when a required transfer is missing or malformed. The FPGA checks word addresses and lengths. Use the tool to verify contents, since a wrong ROM of the correct size can still load. The files under `releases/boot*.rom` do not match the Portable images above. Niagara slot 1 is reserved for future 165c/180c video firmware.
+The OSD shows **Check** messages when a required transfer is missing or malformed. The FPGA checks word addresses and lengths. Use the tool to verify contents, since a wrong ROM of the correct size can still load. Niagara slot 1 is reserved for future 165c/180c video firmware.
 
 ## Build targets
 
@@ -48,7 +48,7 @@ Files written for this core, such as the PowerBook board (`rtl/pb030_*`), the Po
 
 Other people's work in this repository:
 
-- The base core and the `sys` framework come from [MacPlus_MiSTer](https://github.com/MiSTer-devel/MacPlus_MiSTer) by Sorgelig and contributors, including `MacPortable.sv` and `MacPowerBook140.sv`, which are derived from its top level.
+- This core was originally forked from [MacPlus_MiSTer](https://github.com/MiSTer-devel/MacPlus_MiSTer) by Sorgelig, danielb0 and contributors (Alan Steremberg, ElectronAsh, Jordi Sesmero, William Clemens, darylrichards and jackyangantelope). The base core and the `sys` framework come from it, including `MacPortable.sv` and `MacPowerBook140.sv`, which are derived from its top level.
 - The `se30_*` modules, `rtl/fpu/` and the 68030 additions in `rtl/tg68k/` come from db0's MacSE30_MiSTer core.
 - TG68K is by Tobias Gubener.
 - The Power Manager's 740 CPU follows the behaviour of MAME's m6502 and m5074x devices (BSD-3-Clause). `rtl/pmu/m740_cycles.vh` is generated from MAME's 740 microcode listings by `tools/m740_cycles.py`.

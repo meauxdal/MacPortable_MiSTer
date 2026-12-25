@@ -4,7 +4,7 @@ Work in progress: a core for the Macintosh Portable (M5120, 1989) and later its 
 
 ## Base
 
-The core starts from MacPlus_MiSTer (meauxdal fork, branch `525`, merged with its history so upstream fixes can still come across). That brings the fx68k 68000 (the TG68K 68010/68020 option has since been dropped: the Portable only ever had a 68000), VIA, SCC, NCR5380 SCSI, SWIM/FDHD floppy, shared Mac OSD and TV525 output. The original MacPlus readme is kept in [docs/macplus-readme.md](macplus-readme.md).
+The core starts from MacPlus_MiSTer (meauxdal fork, commit `a06db1c`). That brings the fx68k 68000 (the TG68K 68010/68020 option has since been dropped: the Portable only ever had a 68000), VIA, SCC, NCR5380 SCSI, SWIM/FDHD floppy, shared Mac OSD and TV525 output. The MacPlus history is not carried here, so upstream fixes have to be copied over one at a time. The original MacPlus readme is kept in [docs/macplus-readme.md](macplus-readme.md).
 
 ## What the Portable needs beyond the Plus/SE
 
