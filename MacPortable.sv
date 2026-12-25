@@ -327,7 +327,7 @@ localparam VD_FLOPPY_EXT = 8;
 
 // The Portable's PMU PRAM and the 68030 PowerBooks' RTC PRAM share slot 2.
 // Only one of them exists in a build; pb030_enable picks its side.
-wire        pb030_pram_sd_rd, pb030_pram_sd_wr;
+wire        pb030_pram_sd_rd, pb030_pram_sd_wr, pb030_pram_pending;
 wire [15:0] pb030_pram_din;
 
 // the status register is controlled by the on screen display (OSD)
@@ -863,13 +863,14 @@ end
 
 // Bit set = item unavailable, which is what uppercase D reads as.
 // Bit 2 shows "Changes pending" until reset latches the hardware settings
-// or loads a Portable PRAM image mounted from the OSD. The PowerBooks'
-// PRAM block has no such state, so it stays out of their menu mask.
+// or loads a PRAM image mounted from the OSD.
 wire osd_pending = (status[31] != status_floppy_disconnected) |
 `ifdef MAC_POWERBOOK_160
-                   vsc_monitor_pending | (status[40:39] != status_pb030_model[1:0]);
+                   vsc_monitor_pending | pb030_pram_pending |
+                   (status[40:39] != status_pb030_model[1:0]);
 `elsif MAC_POWERBOOK_030
-                   vsc_monitor_pending | (status[41:39] != status_pb030_model);
+                   vsc_monitor_pending | pb030_pram_pending |
+                   (status[41:39] != status_pb030_model);
 `else
                    pram_mount_deferred |
                    (status[19] != status_model) |
@@ -1488,6 +1489,7 @@ wire [7:0] pb030_pram_wa, pb030_pram_wd, pb030_pram_ra, pb030_pram_rd;
 `ifdef MAC_POWERBOOK_030
 se30_pram #(.BACKSTOP(7_833_600)) pb030_pram (
 	.clk(clk_sys), .reset(!pll_locked), .osd_open(OSD_STATUS), .wipe(status[42]),
+	.running(n_reset), .pending(pb030_pram_pending),
 	.img_mounted(img_mounted[VD_PRAM]), .img_present(img_size != 0),
 	.sd_rd(pb030_pram_sd_rd), .sd_wr(pb030_pram_sd_wr), .sd_ack(sd_ack[VD_PRAM]),
 	.sd_buff_addr(sd_buff_addr[7:0]), .sd_buff_dout(sd_buff_dout), .sd_buff_wr(sd_buff_wr),
@@ -1496,7 +1498,7 @@ se30_pram #(.BACKSTOP(7_833_600)) pb030_pram (
 	.pram_wr(pb030_pram_dirty), .ready(pb030_pram_ready), .restart(pb030_pram_restart), .dbg()
 );
 `else
-assign {pb030_pram_sd_rd, pb030_pram_sd_wr, pb030_pram_din} = 0;
+assign {pb030_pram_sd_rd, pb030_pram_sd_wr, pb030_pram_pending, pb030_pram_din} = 0;
 `endif
 
 wire pb030_cpu_clk, pb030_kernel_clk, pb030_cpu_clock_locked;

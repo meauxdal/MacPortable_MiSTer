@@ -99,7 +99,8 @@ localparam PB170_FPU = 0;
 wire [1:0] model_choice = status[40:39] == 2'd3 && !PB170_FPU ? 2'd0 : status[40:39];
 reg [1:0] model = 0;  // 140, 145, 145B, 170, taken at reset
 wire system_ready, pmu_ready;
-wire changes_pending = status[31] != floppy_disconnected || model_choice != model;
+wire pram_pending;  // a PRAM image picked in the OSD waits for the reset
+wire changes_pending = status[31] != floppy_disconnected || model_choice != model || pram_pending;
 wire [15:0] status_menumask = {8'd0, pmu_ready, system_ready, 3'd0, changes_pending, 2'd0};
 
 // MacLC's slot layout, which Main's Mac code expects: 0/1 SCSI disks, 2 RTC
@@ -194,6 +195,7 @@ wire pram_ready, pram_restart, pram_we, pram_dirty;
 wire [7:0] pram_write_addr, pram_write_data, pram_read_addr, pram_read_data;
 se30_pram #(.BACKSTOP(7_833_600)) pram (
     .clk(clk_sys), .reset(!pll_locked), .osd_open(OSD_STATUS), .wipe(status[42]),
+    .running(reset_n), .pending(pram_pending),
     .img_mounted(img_mounted[PRAM_SLOT]), .img_present(img_size != 0),
     .sd_rd(pram_rd), .sd_wr(pram_wr), .sd_ack(sd_ack[PRAM_SLOT]),
     .sd_buff_addr(sd_buff_addr[7:0]), .sd_buff_dout(sd_buff_dout), .sd_buff_wr(sd_buff_wr),
