@@ -104,13 +104,13 @@ localparam CONF_STR = {
 	// option, Floppy Write Protect.
 	"O[50],Floppy Write,Off,On;",
 	"-;",
-	"SC0,HDAIMGVHD,SCSI disk (ID 0);",
-	"SC1,HDAIMGVHD,SCSI disk (ID 1);",
+	"SC0,IMGVHDHDA,HDD (SCSI ID 0);",
+	"SC1,IMGVHDHDA,HDD (SCSI ID 1);",
 	// SCSI ID 3: data CDs and audio CDs alike. CUE/BIN/CHD/TOAST are
 	// flattened host-side by Main_MiSTer's support/mac to 2048-byte sectors;
 	// audio tracks are played by rtl/cd_audio.sv. The extension list must
 	// match MacLC.sv's.
-	"SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
+	"SC4,ISOTO*CUEBINCHD,CD-ROM (SCSI ID 3);",
 	"-;",
 	// Model, Portable LCD, Memory, Internal floppy and Fast RAM are sampled
 	// at reset.
@@ -129,25 +129,29 @@ localparam CONF_STR = {
 	"O[41:39],Model,Default (140),PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170,PowerBook 160,PowerBook 165,PowerBook 180;",
 	`else
 	"OJ,Model,Portable,PowerBook 100;",
-	"H4OU,Portable LCD,Original,Backlit;",
-	"O14,Memory,1MB,2MB,3MB,4MB,5MB,6MB,7MB,8MB,9MB;",
+	"O14,Memory,1 MB,2 MB,3 MB,4 MB,5 MB,6 MB,7 MB,8 MB,9 MB;",
 	`endif
-	// The Portable has no power switch: after a PMU reset it waits for a key
-	// press, as the real machine does. Automatic presses one for you.
-	"OL,Power on,Key press,Automatic;",
 	"-;",
 
 	// Each page's items follow its header: with all pages expanded (` or
 	// Select), Main lists items in CONF_STR order.
-	"P1,Video;",
+	"P1,Audio & Video;",
 	"P1-;",
+	`ifndef MAC_POWERBOOK_030
+	// D4: greyed out for the PowerBook 100 (status_menumask bit 4)
+	"D4P1OU,Portable LCD,Original,Backlit;",
+	`endif
 	`ifdef MAC_TV525
 	"P1OQR,Deflicker,Strong,Mild,Off;",
 	`elsif MAC_NIAGARA_VIDEO
-	"H5P1O[45:43],Niagara monitor (reset),Off,12-inch RGB,13-inch RGB,VGA,SVGA,Portrait,16-inch RGB;",
+	"H5P1O[45:43],Niagara monitor,Off,12-inch RGB,13-inch RGB,VGA,SVGA,Portrait,16-inch RGB;",
 	`endif
 	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+	"P1-;",
+	// index 0 = Full: `status` defaults to zero. Independent of the Mac's own
+	// volume, as the drive's knob was
+	"P1OFG,CD Volume,Full,3/4,1/2,Off;",
 
 	"P2,Input;",
 	"P2-;",
@@ -161,42 +165,39 @@ localparam CONF_STR = {
 	// the PMU's 128 PRAM bytes, kept across core loads (PRAM image block
 	// below);
 	`ifdef MAC_POWERBOOK_030
-	"P3SC2,NVR,68030 PowerBook PRAM image;",
-	"P3R[42],Clear 68030 PowerBook PRAM;",
+	"P3SC2,NVR,PRAM image;",
+	"P3R[42],Clear PRAM and reset;",
 	`else
 	"P3SC2,NVR,PRAM image;",
 	// bit 20 has never been used: a momentary option on a bit an old saved
 	// config left set would fire at every core load
 	"P3RK,Clear PRAM and reset;",
+	// the programmer's switches on the Portable's left side (bits 28-29,
+	// never used before)
+	"P3RT,Interrupt (NMI);",
+	"P3RS,Reset switch;",
 	`endif
 	"P3-;",
 	"P3OI,CD-ROM drive,Enabled,Disabled;",
-	// index 0 = Full: `status` defaults to zero. Independent of the Mac's own
-	// volume, as the drive's knob was
-	"P3OFG,CD Volume,Full,3/4,1/2,Off;",
 	"P3-;",
-	"P3OV,Internal floppy,Connected,Disconnected;",
+	// The Portable has no power switch: after a PMU reset it waits for a key
+	// press, as the real machine does. Automatic presses one for you.
+	"P3OL,Power on,Key press,Automatic;",
+	"P3OV,Internal floppy,Connected,Unplugged;",
 	// no RAM wait state (the original Portable's SRAM has one); bit 37, a
 	// fresh bit, since a stale 68010 setting may still be in bit 13
 	`ifndef MAC_POWERBOOK_030
 	"P3O[37],Fast RAM,Off,On;",
 	`endif
-	"P3-;",
 	// the MiSTer UART: the SCC's modem port, or the CPU sampler
 	// (rtl/portable_pc_trace.sv) for finding where a hang spins
 	`ifndef MAC_POWERBOOK_030
+	"P3-;",
 	"P3O[38],Serial port,Modem,CPU trace;",
 	`elsif MAC_POWERBOOK_160
+	"P3-;",
 	"P3O[47:46],Boot trace,Off,Live,Hold;",
 	`endif
-	"P3-;",
-	// the programmer's switches on the Portable's left side (bits 28-29,
-	// never used before)
-	`ifndef MAC_POWERBOOK_030
-	"P3RS,Reset switch;",
-	"P3RT,Interrupt switch;",
-	`endif
-	"-;",
 
 	`ifdef MAC_POWERBOOK_160
 	"H6-,Check boot0.rom;",
@@ -205,6 +206,8 @@ localparam CONF_STR = {
 	"H6-,Check selected system ROM;",
 	"H7-,Check boot2.rom;",
 	`endif
+	// The notice takes the blank row's place, so nothing moves
+	"H2-;",
 	"h2-,Changes pending;",
 	"R0,Apply and reset;",
 
@@ -874,7 +877,7 @@ wire osd_pending = (status[31] != status_floppy_disconnected) |
                    (status[4:1] != status_mem) | (status[37] != status_fast_ram);
 `endif
 
-// Bit 4 hides the Portable LCD choice for the PowerBook 100.
+// Bit 4 greys out the Portable LCD choice for the PowerBook 100.
 assign status_menumask = {8'd0, pmu_ready, system_ready, !(pb030_enable && pb030_model_niagara), status[19], 1'b0, osd_pending, 2'b00};
 			  
 //

@@ -15,22 +15,23 @@ localparam CONF_STR = {
     "S6,DSKIM*DC*,Floppy;",
     "O[50],Floppy Write,Off,On;",
     "-;",
-    "SC0,HDAIMGVHD,SCSI disk (ID 0);",
-    "SC1,HDAIMGVHD,SCSI disk (ID 1);",
-    "SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
+    "SC0,IMGVHDHDA,HDD (SCSI ID 0);",
+    "SC1,IMGVHDHDA,HDD (SCSI ID 1);",
+    "SC4,ISOTO*CUEBINCHD,CD-ROM (SCSI ID 3);",
     "-;",
     `ifdef MAC_POWERBOOK_170
     "O[40:39],Model,PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170;",
     `else
     "O[40:39],Model,PowerBook 140,PowerBook 145,PowerBook 145B;",
     `endif
-    "OL,Power on,Key press,Automatic;",
     "-;",
 
-    "P1,Video;",
+    "P1,Audio & Video;",
     "P1-;",
     "P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
     "P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+    "P1-;",
+    "P1OFG,CD Volume,Full,3/4,1/2,Off;",
 
     "P2,Input;",
     "P2-;",
@@ -39,18 +40,19 @@ localparam CONF_STR = {
 
     "P3,Advanced;",
     "P3-;",
-    "P3SC2,NVR,68030 PowerBook PRAM image;",
-    "P3R[42],Clear 68030 PowerBook PRAM;",
+    "P3SC2,NVR,PRAM image;",
+    "P3R[42],Clear PRAM and reset;",
     "P3-;",
     "P3OI,CD-ROM drive,Enabled,Disabled;",
-    "P3OFG,CD Volume,Full,3/4,1/2,Off;",
     "P3-;",
-    "P3OV,Internal floppy,Connected,Disconnected;",
+    "P3OL,Power on,Key press,Automatic;",
+    "P3OV,Internal floppy,Connected,Unplugged;",
     "P3-;",
     "P3O[44:43],Blackout Trace,Automatic,Show Now,Off;",
-    "-;",
     "H6-,Check boot0.rom;",
     "H7-,Check boot2.rom;",
+    // The notice takes the blank row's place, so nothing moves
+    "H2-;",
     "h2-,Changes pending;",
     "R0,Apply and reset;",
     "v,1;V,v", `BUILD_DATE
