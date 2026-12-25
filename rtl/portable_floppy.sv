@@ -68,7 +68,7 @@ module portable_floppy #(
 	input   [1:0] img_mounted,
 	input  [63:0] img_size,
 	input         img_readonly,
-	input         floppy_write,   // the OSD's Floppy Write, live
+	input         floppy_write,   // the OSD's Floppy write, live
 	output [31:0] sd_lba_int,
 	output [31:0] sd_lba_ext,
 	output  [1:0] sd_rd,
@@ -191,7 +191,7 @@ module portable_floppy #(
 	wire        flp2_wr_busy;
 
 	// Each drive's /WRTPRT, which also gates its recording: the image is
-	// read-only (latched at mount), or the OSD's Floppy Write is off.  A
+	// read-only (latched at mount), or the OSD's Floppy write is off.  A
 	// change waits for half a second with nothing recorded, so that it never
 	// cuts into a sector or a run of them.  The chain behind the drive looks
 	// at the image's own flag only: what was recorded before a change to Off

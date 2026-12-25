@@ -13,7 +13,7 @@ module emu (
 localparam CONF_STR = {
     "MacPowerBook140;UART115200;",
     "S6,DSKIM*DC*,Floppy;",
-    "O[50],Floppy Write,Off,On;",
+    "O[50],Floppy write,Off,On;",
     "-;",
     "SC0,IMGVHDHDA,HDD (SCSI ID 0);",
     "SC1,IMGVHDHDA,HDD (SCSI ID 1);",
@@ -31,11 +31,11 @@ localparam CONF_STR = {
     "P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
     "P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
     "P1-;",
-    "P1OFG,CD Volume,Full,3/4,1/2,Off;",
+    "P1OFG,CD volume,Full,3/4,1/2,Off;",
 
     "P2,Input;",
     "P2-;",
-    "P2O[49:48],Mouse Speed,Normal,/2,/4,/8;",
+    "P2O[49:48],Mouse speed,Normal,/2,/4,/8;",
     "P2OH,Swap Alt/Win keys,No,Yes;",
 
     "P3,Advanced;",
@@ -48,7 +48,7 @@ localparam CONF_STR = {
     "P3OL,Power on,Key press,Automatic;",
     "P3OV,Internal floppy,Connected,Unplugged;",
     "P3-;",
-    "P3O[44:43],Blackout Trace,Automatic,Show Now,Off;",
+    "P3O[44:43],Blackout trace,Automatic,Show now,Off;",
     "H6-,Check boot0.rom;",
     "H7-,Check boot2.rom;",
     // The notice takes the blank row's place, so nothing moves

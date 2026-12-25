@@ -176,7 +176,7 @@ One RBF covers the Jaws models. OSD **Model** (status bits 40:39) is taken at re
 
 ## PowerBook 140 blackout trace
 
-`rtl/pb140_trace.sv` freezes the machine state when the LCD blanks after running, or when the CPU halts, and draws it over the top of the screen until the LCD next comes on. It is on by default. OSD Advanced, "Blackout Trace" has Automatic, Show Now (a live view for checking it) and Off. A normal Sleep or Shut Down shows it too.
+`rtl/pb140_trace.sv` freezes the machine state when the LCD blanks after running, or when the CPU halts, and draws it over the top of the screen until the LCD next comes on. It is on by default. OSD Advanced, "Blackout trace" has Automatic, Show now (a live view for checking it) and Off. A normal Sleep or Shut Down shows it too.
 
 Each row is four groups of 8 hex digits.
 

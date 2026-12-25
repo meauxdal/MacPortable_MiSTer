@@ -102,7 +102,7 @@ localparam CONF_STR = {
 	`endif
 	// Live, and off by default to keep images safe. Bit 36 held the opposite
 	// option, Floppy Write Protect.
-	"O[50],Floppy Write,Off,On;",
+	"O[50],Floppy write,Off,On;",
 	"-;",
 	"SC0,IMGVHDHDA,HDD (SCSI ID 0);",
 	"SC1,IMGVHDHDA,HDD (SCSI ID 1);",
@@ -151,12 +151,12 @@ localparam CONF_STR = {
 	"P1-;",
 	// index 0 = Full: `status` defaults to zero. Independent of the Mac's own
 	// volume, as the drive's knob was
-	"P1OFG,CD Volume,Full,3/4,1/2,Off;",
+	"P1OFG,CD volume,Full,3/4,1/2,Off;",
 
 	"P2,Input;",
 	"P2-;",
 	// MacII and MacIIci menu; bits 35:32 held the retired divisor setting
-	"P2O[49:48],Mouse Speed,Normal,/2,/4,/8;",
+	"P2O[49:48],Mouse speed,Normal,/2,/4,/8;",
 	// bit 17, not the freed bit 6: a saved "Floppy Write On" left bit 6 set
 	"P2OH,Swap Alt/Win keys,No,Yes;",
 

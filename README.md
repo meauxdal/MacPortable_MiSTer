@@ -32,9 +32,9 @@ Both standalone 030 builds are experimental. Check saved settings and remount th
 
 The Portable has no power switch: after loading the core, press a key to turn it on. To skip that, set **Advanced → Power on** to **Automatic**.
 
-**Floppy 1** is the internal drive and **Floppy 2** is the external drive. **Floppy Write** is **Off** by default, so the Mac sees every disk as locked. Set it to **On** to let the Mac write to either drive. It takes effect right away, or half a second after a write in progress ends. Images MiSTer opens read-only stay protected.
+**Floppy 1** is the internal drive and **Floppy 2** is the external drive. **Floppy write** is **Off** by default, so the Mac sees every disk as locked. Set it to **On** to let the Mac write to either drive. It takes effect right away, or half a second after a write in progress ends. Images MiSTer opens read-only stay protected.
 
-**Input → Mouse Speed** applies immediately. **Normal** (the default) passes the mouse through unscaled. **/2**, **/4** and **/8** slow the pointer for high-resolution mice.
+**Input → Mouse speed** applies immediately. **Normal** (the default) passes the mouse through unscaled. **/2**, **/4** and **/8** slow the pointer for high-resolution mice.
 
 **Advanced → Fast RAM** removes the RAM wait state, so RAM runs with zero wait states as on the PowerBook 100. ROM keeps its two. It is off by default, which matches the original Portable, and takes effect on **Apply and reset**.
 
