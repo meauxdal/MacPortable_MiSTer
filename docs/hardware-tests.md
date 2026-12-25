@@ -11,7 +11,8 @@ The user runs the same two tests every time unless noted:
 
 - The user: “160 works, sleep works”, “165 works, about this mac shows 165, sleep works”. First hardware report of sleep on these two. The RBF tag was not stated; A17 (built 2026-12-25 15:08) is the newest and was the one up for testing.
 - The user: “i'm not sure sound works on any of our portables? i don't ever hear a chime or anything on the portables”, “i just booted several in a row, never heard a chime”. Which ones was not stated beyond the 140 (A11) and 160 families.
-- Cause on the 68030 PowerBooks: the core muted its own output, see "Sound, on every 68030 PowerBook" in `docs/development.md`. Fixed in source after A11 and A17, not built yet.
+- Cause on the 68030 PowerBooks: the core muted its own output, see "Sound, on every 68030 PowerBook" in `docs/development.md`. Fixed in source (f17f1e5) after A11 and A17, not built yet.
+- The Portable and PowerBook 100 have a different sound chip and path, without this fault: in simulation both real ROMs' chimes reach the core's output unchanged. Whether they are heard on hardware is still open. The newest Portable build is A27.
 
 ## PowerBook 145 and 145B work, 2026-12-25
 
