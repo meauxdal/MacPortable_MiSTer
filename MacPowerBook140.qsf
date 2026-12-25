@@ -4,3 +4,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE MacPowerBook140.sv
 set_global_assignment -name QIP_FILE rtl/tg68k/tg68k.qip
 set_global_assignment -name SDC_FILE rtl/pb030_cpu.sdc
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files_powerbook140
+
+#Adds the PowerBook 170 and its 68882, about 5400 ALMs. See docs/development.md
+#set_global_assignment -name VERILOG_MACRO "MAC_POWERBOOK_170=1"

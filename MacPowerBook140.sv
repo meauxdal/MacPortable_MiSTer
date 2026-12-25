@@ -19,7 +19,11 @@ localparam CONF_STR = {
     "SC1,HDAIMGVHD,SCSI disk (ID 1);",
     "SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
     "-;",
+    `ifdef MAC_POWERBOOK_170
     "O[40:39],Model,PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170;",
+    `else
+    "O[40:39],Model,PowerBook 140,PowerBook 145,PowerBook 145B;",
+    `endif
     "OL,Power on,Key press,Automatic;",
     "-;",
 
@@ -83,9 +87,17 @@ wire [10:0] ps2_key;
 wire [24:0] ps2_mouse;
 wire capslock;
 reg floppy_disconnected = 0;
+// The 170 needs the 68882, which MAC_POWERBOOK_170 builds in. Without it a
+// saved 170 runs as the 140.
+`ifdef MAC_POWERBOOK_170
+localparam PB170_FPU = 1;
+`else
+localparam PB170_FPU = 0;
+`endif
+wire [1:0] model_choice = status[40:39] == 2'd3 && !PB170_FPU ? 2'd0 : status[40:39];
 reg [1:0] model = 0;  // 140, 145, 145B, 170, taken at reset
 wire system_ready, pmu_ready;
-wire changes_pending = status[31] != floppy_disconnected || status[40:39] != model;
+wire changes_pending = status[31] != floppy_disconnected || model_choice != model;
 wire [15:0] status_menumask = {8'd0, pmu_ready, system_ready, 3'd0, changes_pending, 2'd0};
 
 // MacLC's slot layout, which Main's Mac code expects: 0/1 SCSI disks, 2 RTC
@@ -160,7 +172,7 @@ always @(posedge clk_sys) begin
         end else if (reset_count != 0) begin
             reset_count <= reset_count - 1'b1;
             floppy_disconnected <= status[31];
-            model <= status[40:39];
+            model <= model_choice;
         end else begin
             reset_n <= 1;
         end
@@ -364,7 +376,7 @@ pll_pb030 pb030_pll (
     .refclk(CLK_50M), .outclk(cpu_clk), .kernel_clk(kernel_clk), .locked(cpu_clock_locked)
 );
 
-pb030_board #(.PB140_ONLY(1), .SPLIT_CLOCK(1), .WITH_FPU(1)) powerbook (
+pb030_board #(.PB140_ONLY(1), .SPLIT_CLOCK(1), .WITH_FPU(PB170_FPU)) powerbook (
     .trace_mode(status[44:43]),
     .clk(clk_sys), .cpu_clk(cpu_clk), .kernel_clk(kernel_clk), .phi1(clk16_en),
     .clock_id(model_clock), .ram_mb(model_ram), .fpu_present(fpu_present), .active_matrix(active_matrix),

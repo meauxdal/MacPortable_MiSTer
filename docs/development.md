@@ -123,7 +123,9 @@ It leaves three files in the build folder: `io.log` (every 68000 I/O access, rep
 
 ## PowerBook 140, 145, 145B and 170
 
-One RBF covers the four Jaws models. OSD **Model** (status bits 40:39) is taken at reset, and `rtl/pb030_models.sv` holds the settings.
+**The 170 is a build option.** It is on the menu, with its 68882, only when `MAC_POWERBOOK_170` is defined in `MacPowerBook140.qsf`. With it the core took 37,977 of 41,910 ALMs (91%), fitted for 87 minutes and missed setup on both CPU clocks, by up to 3.242 ns (2026-12-24). Without it a saved 170 runs as the 140.
+
+One RBF covers the Jaws models. OSD **Model** (status bits 40:39) is taken at reset, and `rtl/pb030_models.sv` holds the settings.
 
 | Model | CPU, Econo | RAM | 68882 | `$50FB4000` straps |
 | --- | --- | --- | --- | --- |
