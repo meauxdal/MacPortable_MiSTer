@@ -7,6 +7,12 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## PowerBook 160 and 165 work, no sound heard, 2026-12-25
+
+- The user: “160 works, sleep works”, “165 works, about this mac shows 165, sleep works”. First hardware report of sleep on these two. The RBF tag was not stated; A17 (built 2026-12-25 15:08) is the newest and was the one up for testing.
+- The user: “i'm not sure sound works on any of our portables? i don't ever hear a chime or anything on the portables”, “i just booted several in a row, never heard a chime”. Which ones was not stated beyond the 140 (A11) and 160 families.
+- Cause on the 68030 PowerBooks: the core muted its own output, see "Sound, on every 68030 PowerBook" in `docs/development.md`. Fixed in source after A11 and A17, not built yet.
+
 ## PowerBook 145 and 145B work, 2026-12-25
 
 - The user: “140, 145, and 145b all work, though they all report that they are 140 in 7.0.1 About This Macintosh... that might be expected behavior, who knows.” Core A11 (built 2026-12-25 15:05), confirmed by the user, who added: “these results are amazing”. First hardware report for the 145B.
