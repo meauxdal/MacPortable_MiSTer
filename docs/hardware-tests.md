@@ -9,7 +9,7 @@ The user runs the same two tests every time unless noted:
 
 ## PowerBook 145 and 145B work, 2026-12-25
 
-- The user: “140, 145, and 145b all work, though they all report that they are 140 in 7.0.1 About This Macintosh... that might be expected behavior, who knows.” The RBF tag was not stated; A11 (built 2026-12-25 15:05) is the newest. First hardware report for the 145B.
+- The user: “140, 145, and 145b all work, though they all report that they are 140 in 7.0.1 About This Macintosh... that might be expected behavior, who knows.” Core A11 (built 2026-12-25 15:05), confirmed by the user, who added: “these results are amazing”. First hardware report for the 145B.
 - The name is what Apple documents: under 7.0.1 a 145 returns Gestalt machine 25 and the 140's name. See `docs/development.md`, "PowerBook 140, 145, 145B and 170". The Gestalt values themselves have not been read on the core yet; the user plans to with TattleTech.
 
 ## PowerBook 140 stable, 2026-12-24
