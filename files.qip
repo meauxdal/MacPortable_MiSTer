@@ -55,3 +55,4 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/rate_enable.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/dataController_top.sv
 set_global_assignment -name VERILOG_FILE rtl/portableVideo.v
 set_global_assignment -name VERILOG_FILE rtl/se30_asc.v
+set_global_assignment -name SDC_FILE rtl/hdmi_margin.sdc
