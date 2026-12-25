@@ -102,7 +102,7 @@ verilator "$MODE" --timing -j 2 -O3 --x-assign fast --x-initial fast \
 	"$R/pb030_models.sv" "$R/pll_pb030.v" \
 	"$R/fpu/se30_fpu.v" "$R/fpu/se30_fpu_apu.v" "$R/fpu/se30_fpu_cond.v" "$R/fpu/se30_fpu_unpack.v" \
 	"$R/pb030_misc_glu.sv" "$R/pb030_via.sv" "$R/pmu/pb030_pmu.sv" "$R/se30_pram.v" "$R/se30_rtc.v" \
-	"$R/pb030_gsc.sv" "$R/pb160_trace.sv" "$R/pb140_trace.sv" "$R/trace_hex_glyph.sv" "$R/pb030_dfac.sv" "$R/easc.sv" "$R/rate_enable.sv" \
+	"$R/pb030_gsc.sv" "$R/pb160_trace.sv" "$R/pb140_trace.sv" "$R/trace_hex_glyph.sv" "$R/easc.sv" "$R/rate_enable.sv" \
 	"$R/pb030_vsc_regs.sv" "$R/pb030_vsc_scanout.sv" \
 	"$R/tv525_pipeline.sv" "$R/tv525_timing.sv" "$R/tv525_video.sv" \
 	"$R/dataController_top.sv" "$R/portableVideo.v" "$R/se30_asc.v" \

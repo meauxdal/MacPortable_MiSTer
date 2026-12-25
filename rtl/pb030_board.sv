@@ -305,8 +305,9 @@ module pb030_board #(
         .a(addr[11:2]), .be(4'b1000 >> addr[1:0]), .wdata(wdata), .rdata(easc_data), .irq(sound_irq),
         .sample_l(easc_l), .sample_r(easc_r)
     );
-    pb030_dfac dfac (
-        .clk(clk), .reset_n(storage_reset_n), .data(misc_pb[3]), .clock(misc_pb[4]), .latch(misc_pb[0]),
-        .sound_off(sound_off), .sample_l(easc_l), .sample_r(easc_r), .audio_l(audio_l), .audio_r(audio_r)
-    );
+    // The EASC drives the speaker itself and has its own volume ($806). The
+    // DFAC on misc_pb 3, 4 and 0 is only in the microphone path, which the
+    // core does not have. The ROM sets it to $00 just before the chime.
+    assign audio_l = sound_off ? 16'sd0 : easc_l;
+    assign audio_r = sound_off ? 16'sd0 : easc_r;
 endmodule

@@ -130,6 +130,13 @@ module tb_pb030_models;
         if (long('h1020) != (ram_mb > 3 ? 32'ha5a55a5a : 32'hffffffff)) $fatal(1, "RAM size");
         if (long('h1028) != (fpu_present ? 32'h600d : 32'hde000b)) $fatal(1, "FPU presence");
         if (fpu_present && long('h1024) != 7) $fatal(1, "FPU result");
+        // The EASC reaches the speaker with the DFAC (microphone path only) at
+        // $00, as the ROM leaves it, and with the PMU's sound power on.
+        force board.easc_l = 16'sd12345;
+        force board.easc_r = -16'sd12345;
+        #1000000;
+        if (board.sound_off || board.audio_l != 16'sd12345 || board.audio_r != -16'sd12345)
+            $fatal(1, "sound output");
         $display("PASS model %0d", model);
         $finish;
     end

@@ -48,7 +48,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb140_trace.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/trace_hex_glyph.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_vsc_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_vsc_scanout.sv
-set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_dfac.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/pb030_board.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/easc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/rate_enable.sv
