@@ -136,6 +136,7 @@ One RBF covers the Jaws models. OSD **Model** (status bits 40:39) is taken at re
 
 - Strap bit 0 is Jaws's `25_16` pin and bit 1 its `STN_MODE` pin, set for the passive panels (schematic 050-0410, sheet 3). The core draws the same picture for both panels.
 - The ROM gives all four the same box flag. Software tells a 170 by its FPU, and the 145 and 145B name themselves only from System 7.1 on. Under 7.0.1 a 145 says it is a 140 (Apple's 145 note, "Compatibility issues").
+- Gestalt machine (`mach`), from Apple's 145 and 145B notes and TIL 9095: the 140 is 25 and the 170 is 21. The 145 is 25 under 7.0.1 and 54 from 7.1 on. The 145B is also 54, and Apple says software cannot tell it from a 145. Under 7.0.1 the Battery desk accessory also offers no 16 MHz power saving on a 145; 7.1's PowerBook control panel does.
 - Since these models were added, the 140 runs its CPU like the 160: a 50 MHz bus and a 25 MHz kernel clock, with kernel clocks skipped for the slower speeds. Before that (A07 and older) it ran from the 31.3344 MHz board clock. In simulation the 140's code runs at the same speed on both, but VIA polling loops run twice as fast: the ROM's own calibration (`TimeVIADB`, `$CEA`) reads 780 instead of 391. The ROM scales its PMU timeouts by it, and repeated `$69` status reads gave no errors at either CPU speed.
 - The 68882's enable is `phi2` there, and `rtl/pb030_cpu.sdc` gives its arithmetic unit two 50 MHz clocks, both as on the 25 MHz IIci.
 
