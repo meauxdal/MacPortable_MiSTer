@@ -1,3 +1,4 @@
+set_global_assignment -name TOP_LEVEL_ENTITY sys_top
 source MacPlatform.qsf
 source files.qip
 set_global_assignment -name SYSTEMVERILOG_FILE MacPowerBook140.sv
@@ -12,3 +13,5 @@ set_global_assignment -name SEED 7
 set_global_assignment -name VERILOG_MACRO "PB030_MC68030=1"
 #Adds the PowerBook 170 and its 68882, about 5400 ALMs
 set_global_assignment -name VERILOG_MACRO "MAC_POWERBOOK_170=1"
+
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
