@@ -12,8 +12,8 @@ if {[get_collection_size $pb030_clock] != $pb030_outputs} {
 }
 
 # The 68882 arithmetic unit completes one microinstruction every two 50 MHz
-# clocks. All but the microcode address and its reads change only on the phi2
-# enable, so their paths have both clocks. Same rule as the 25 MHz IIci.
+# clocks. All but the microcode address and its reads change only on its
+# enable, every second clock, so their paths have both. As on the 25 MHz IIci.
 set fpu_apu [get_keepers -nowarn {*|se30_fpu_apu:apu|*}]
 if {[get_collection_size $fpu_apu] > 0} {
     set fpu_p0 [get_keepers {*|se30_fpu_apu:apu|altsyncram:urom_rtl_0|* *|se30_fpu_apu:apu|altsyncram:entry_rtl_0|* *|se30_fpu_apu:apu|ua[*] *|se30_fpu_apu:apu|abort_l}]

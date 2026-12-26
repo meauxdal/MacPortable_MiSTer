@@ -3,10 +3,18 @@
 
 `timescale 1ps/1ps
 module tb_pb160_cpu;
+    // As pll_pb030.v picks its frequencies. It must come first.
+`ifdef PB030_33MHZ
+    localparam CLOCK_33 = 1;
+`else
+    localparam CLOCK_33 = 0;
+`endif
+    localparam FULL = CLOCK_33 ? 20625 : 15625;
+    localparam [1:0] FULL_ID = CLOCK_33 ? 2 : 1;
     wire fast, kernel;
     pll_pb030 pll (.refclk(1'b0), .outclk(fast), .kernel_clk(kernel), .locked());
     reg board = 0, reset_n = 0, halt_n = 1;
-    reg [1:0] clock_id = 1;
+    reg [1:0] clock_id = FULL_ID;
     always #15957 board = !board;
 
     wire [31:0] addr, wdata;
@@ -23,7 +31,7 @@ module tb_pb160_cpu;
         trap_sample <= {debug_trap, opcode_pc};
         if (debug_trap[23:16] == 2) fault_sample <= debug_berr_frame;
     end
-    pb030_cpu #(.SPLIT_CLOCK(1), .WITH_FPU(0)) dut (
+    pb030_cpu #(.SPLIT_CLOCK(1), .CLOCK_33(CLOCK_33), .WITH_FPU(0)) dut (
         .clk(board), .fast_clk(fast), .kernel_clk(kernel), .clock_id(clock_id),
         .opcode_pc(opcode_pc), .halted(halted),
         .debug_d6(debug_d6), .debug_d7(debug_d7), .debug_trap(debug_trap),
@@ -60,6 +68,13 @@ module tb_pb160_cpu;
         if (dut.phi1) starts <= starts + 1;
     end
     always @(negedge fast) if (edges != starts) $fatal(1, "kernel/phi1 mismatch");
+`ifdef PB030_MC68030
+    // Two fast clocks for each kernel clock, the first on its rising edge.
+    integer fast_edges = 0;
+    always @(posedge dut.clk_f) fast_edges <= fast_edges + 1;
+    always @(negedge fast) if (fast_edges != 2 * edges - kernel * (dut.phi2 === 1'b1))
+        $fatal(1, "%d fast clocks for %d", fast_edges, edges);
+`endif
 
     task automatic check_rate(input integer cycles, expected);
         integer base;
@@ -78,14 +93,16 @@ module tb_pb160_cpu;
         check_rate(32,0);
         clock_id = 0;
         halt_n = 1;
-        check_rate(15625,9792);
+        check_rate(FULL,9792);
         clock_id = 3;  // the 140's Econo speed
-        check_rate(15625,4896);
+        check_rate(FULL,4896);
         if (writes != 1) $fatal(1, "expected one Econo write, got %d", writes);
         if (halted || opcode_pc !== 32'h100a) $fatal(1, "Econo BRA PC %h", opcode_pc);
         reset_n = 0;
         test_trap = 1;
         clock_id = 1;
+        check_rate(FULL,15625);
+        clock_id = FULL_ID;
         check_rate(64,64);
         reset_n = 1;
         check_rate(1024,1024);

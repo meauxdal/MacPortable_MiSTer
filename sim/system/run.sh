@@ -11,6 +11,7 @@
 #   STATUS=8000200000 PB160_DIR=... sh sim/system/run.sh    # PowerBook 165
 #   PB180=1 STATUS=10000200000 PB160_DIR=... sh sim/system/run.sh   # 180
 #   LINT_ONLY=1 TV525=1 sh sim/system/run.sh
+# CPU=mc68030 with PB160_DIR runs Bender's 68030 instead of the TG68K.
 #
 # Needs verilator (5.x). Builds in $WORK (default
 # ~/macportable_syssim, outside the repo). For 030 targets pc.log samples
@@ -63,14 +64,11 @@ R="$REPO/rtl"
 CPU_DEFINE=-DSIM_LEGACY_68000
 CPU_FILES=
 if [ -n "${PB160_DIR:-}" ]; then
-	CPU_DEFINE="-DTG68K_GHDL -DMAC_POWERBOOK_030 -DMAC_POWERBOOK_160"
+	root=$REPO cpu=${CPU:-tg68k}
+	. "$REPO/sim/bus/pb030-cpu.sh"
+	CPU_DEFINE="$cpu_flags -DMAC_POWERBOOK_030 -DMAC_POWERBOOK_160"
+	CPU_FILES=$cpu_files
 	[ "${PB180:-0}" = 0 ] || CPU_DEFINE="$CPU_DEFINE -DMAC_POWERBOOK_180"
-	ghdl -a --std=08 -fsynopsys "$R/tg68k/TG68K_Pack.vhd" "$R/tg68k/TG68K_ALU.vhd" \
-		"$R/tg68k/TG68K_PMMU_030.vhd" "$R/tg68k/TG68KdotC_Kernel.vhd"
-	ghdl synth --std=08 -fsynopsys --latches --out=verilog -gSR_Read=2 -gVBR_Stackframe=2 \
-		-gextAddr_Mode=2 -gMUL_Mode=2 -gDIV_Mode=2 -gBitField=2 -gBarrelShifter=2 \
-		-gMUL_Hardware=1 -gDATA_WIDTH=32 -gATC_ENTRIES=8 TG68KdotC_Kernel > pb030_kernel.v
-	CPU_FILES=pb030_kernel.v
 fi
 TV_DEFINE=
 if [ "${TV525:-0}" = 1 ]; then TV_DEFINE=-DMAC_TV525; fi
@@ -97,7 +95,6 @@ verilator "$MODE" --timing -j 2 -O3 --x-assign fast --x-initial fast \
 	"$R/addrDecoder.v" "$R/addrController_top.v" \
 	"$R/pmu/m740.sv" "$R/pmu/m50753.sv" "$R/pmu/pmu_glue.sv" \
 	"$R/pb030_firmware.sv" \
-	"$R/tg68k/tg68k.v" "$R/tg68k/se30_cache030.v" "$R/tg68k/se30_pace030.v" \
 	"$R/pb030_cpu.sv" "$R/pb030_bus.sv" "$R/pb030_memory.sv" "$R/pb030_board.sv" \
 	"$R/pb030_models.sv" "$R/pll_pb030.v" \
 	"$R/fpu/se30_fpu.v" "$R/fpu/se30_fpu_apu.v" "$R/fpu/se30_fpu_cond.v" "$R/fpu/se30_fpu_unpack.v" \

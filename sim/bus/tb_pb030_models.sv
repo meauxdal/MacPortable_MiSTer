@@ -14,6 +14,12 @@
 `define FAMILY_140 1
 `endif
 module tb_pb030_models;
+    // As pll_pb030.v picks its frequencies. It must come first.
+`ifdef PB030_33MHZ
+    localparam CLOCK_33 = 1;
+`else
+    localparam CLOCK_33 = 0;
+`endif
     wire fast, kernel;
     pll_pb030 pll (.refclk(1'b0), .outclk(fast), .kernel_clk(kernel), .locked());
     reg clk = 0, phi = 0, reset_n = 0;
@@ -34,7 +40,7 @@ module tb_pb030_models;
     wire [1:0] sb;
     reg done = 0, granted = 0, vblank_n = 0;
     reg [15:0] q;
-    pb030_board #(.PB140_ONLY(`FAMILY_140), .SPLIT_CLOCK(1), .WITH_FPU(1)) board (
+    pb030_board #(.PB140_ONLY(`FAMILY_140), .SPLIT_CLOCK(1), .CLOCK_33(CLOCK_33), .WITH_FPU(1)) board (
         .clk(clk), .cpu_clk(fast), .kernel_clk(kernel), .phi1(phi),
         .clock_id(clock_id), .ram_mb(ram_mb), .fpu_present(fpu_present), .active_matrix(active_matrix),
         .niagara(niagara), .monitor(3'd0), .vsc_video_clk(1'b0), .vsc_vblank_toggle(1'b0),
@@ -82,7 +88,22 @@ module tb_pb030_models;
         for (k = 0; k < 8; k = k + 1) if (sa == 'h821 + 2 * k) mix[k] <= $realtime;
     end
 
-    integer i, ms = 1500, want_full, want_low, want_max, full_ns, econo_ns, spin_ns;
+    // Clocks per cached DBRA in each of the two loops. Six is the 68030's own
+    // figure, which the TG68K's pace keeps to. Bender's takes 8 in the first
+    // loop and 9 in the second.
+`ifdef PB030_MC68030
+    localparam FULL_CLOCKS = 8, ECONO_CLOCKS = 9;
+`else
+    localparam FULL_CLOCKS = 6, ECONO_CLOCKS = 6;
+`endif
+    function automatic real spin_ns(input integer clocks, input [1:0] id);
+        spin_ns = clocks * 1000.0 / (id == 2 ? 33.0 : id == 1 ? 25.0 : id == 0 ? 15.6672 : 7.8336);
+    endfunction
+    function automatic bit close(input real a, b);
+        close = a - b < 1.0 && b - a < 1.0;
+    endfunction
+    integer i, ms = 1500, want_full, want_low, want_max;
+    real full_ns, econo_ns;
     initial begin
         if (!$value$plusargs("model=%d", i)) i = 1;
         model = i[2:0];
@@ -110,11 +131,10 @@ module tb_pb030_models;
         // on every model.
         want_max = clock_id == 2 ? 33 : 25;
         want_full = clock_id == 2 ? 33 : clock_id == 1 ? 25 : 16;
-        spin_ns = clock_id == 2 ? 182 : clock_id == 1 ? 240 : 383;
         want_low = clock_id != 0 ? 16 : 8;
-        full_ns = $rtoi((mark[1] - mark[0]) / 20000000.0);
-        econo_ns = $rtoi((mark[3] - mark[2]) / 20000000.0);
-        $display("model %0d: box %h, speeds %0d/%0d, Econo %0d/%0d, DBRA %0d and %0d ns, straps %h, RAM at 3 MB %h, end %h FP0 %h",
+        full_ns = (mark[1] - mark[0]) / 20000000.0;
+        econo_ns = (mark[3] - mark[2]) / 20000000.0;
+        $display("model %0d: box %h, speeds %0d/%0d, Econo %0d/%0d, DBRA %.0f and %.0f ns, straps %h, RAM at 3 MB %h, end %h FP0 %h",
                  model, ram['h801][15:8], ram['h802], ram['h803], ram['h804], ram['h805],
                  full_ns, econo_ns, ram['h806][15:8], long('h1020), long('h1028), long('h1024));
         if (ram['h801][15:8] != (niagara ? 'h1b : 'h0f)) $fatal(1, "box flag");
@@ -123,9 +143,8 @@ module tb_pb030_models;
         $display("model %0d: ns per loop of ten ADD.L %0d, cached MOVE.L (A0),D0 %0d, MOVE.L D0,(A0) %0d, MULU.W %0d",
                  model, $rtoi((mix[1] - mix[0]) / 1000000.0), $rtoi((mix[3] - mix[2]) / 1000000.0),
                  $rtoi((mix[5] - mix[4]) / 1000000.0), $rtoi((mix[7] - mix[6]) / 1000000.0));
-        // Six clocks per DBRA at 33, 25, 15.6672 and 7.8336 MHz
-        if (full_ns != spin_ns || econo_ns != (clock_id != 0 ? 383 : 766))
-            $fatal(1, "CPU clock");
+        if (!close(full_ns, spin_ns(FULL_CLOCKS, clock_id)) ||
+            !close(econo_ns, spin_ns(ECONO_CLOCKS, clock_id != 0 ? 0 : 3))) $fatal(1, "CPU clock");
         if (ram['h806][15:8] != (niagara ? {7'd1, clock_id == 2} : {6'd0, !active_matrix, clock_id != 0})) $fatal(1, "straps");
         if (long('h1020) != (ram_mb > 3 ? 32'ha5a55a5a : 32'hffffffff)) $fatal(1, "RAM size");
         if (long('h1028) != (fpu_present ? 32'h600d : 32'hde000b)) $fatal(1, "FPU presence");

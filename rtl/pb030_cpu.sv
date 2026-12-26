@@ -3,10 +3,14 @@
 
 // A single outstanding request is held through completion. SPLIT_CLOCK runs
 // the bus at 50 MHz and the kernel at 25 MHz, apart from the board clock.
+// PB030_MC68030 picks Bender's 68030 instead of the TG68K. It needs
+// SPLIT_CLOCK, and CLOCK_33 for a real 33 MHz: fast_clk and kernel_clk are
+// then 66 and 33 MHz. The TG68K's 33 MHz is WITH_33MHZ's pace.
 module pb030_cpu #(
     parameter BOARD_CLOCK = 0,
     parameter SPLIT_CLOCK = 0,
     parameter WITH_33MHZ = 1,
+    parameter CLOCK_33 = 0,
     parameter WITH_FPU = 1
 ) (
     input  wire        clk,
@@ -64,15 +68,21 @@ module pb030_cpu #(
     always @(posedge clk) peripheral_sync <= {peripheral_sync[0], core_reset_out};
     assign peripheral_reset_n = peripheral_sync[1];
 
-    wire phi1, phi2, clk_k;
+    wire phi1, phi2, clk_k, clk_f;
     wire run_phases = halt_sync[1] || !reset_sync[1];
     generate if (SPLIT_CLOCK) begin : split
-        pb030_phases phases (
+`ifdef PB030_MC68030
+        localparam GATE_FAST = 1;
+`else
+        localparam GATE_FAST = 0;
+`endif
+        pb030_phases #(.CLOCK_33(CLOCK_33), .GATE_FAST(GATE_FAST)) phases (
             .fast_clk(fast_clk), .kernel_clk(kernel_clk), .run(run_phases),
-            .clock_id(clock_sync), .phi1(phi1), .phi2(phi2), .clk_k(clk_k)
+            .clock_id(clock_sync), .phi1(phi1), .phi2(phi2), .clk_k(clk_k), .clk_f(clk_f)
         );
     end else begin : single
         assign clk_k = 1'b0;
+        assign clk_f = 1'b0;
         wire phase_tick;
         if (BOARD_CLOCK) begin : board_rate
             // Each fabric cycle is a CPU half cycle. Econo halves that rate.
@@ -105,7 +115,8 @@ module pb030_cpu #(
     reg sent = 0, board_busy = 0;
     wire active = !core_as_n && !core_ds_n;
     wire cpu_space = core_fc == 3'd7;
-    wire fpu_cs = active && cpu_space && core_addr[19:13] == 7'b0010001;
+    wire fpu_space = cpu_space && core_addr[19:13] == 7'b0010001;
+    wire fpu_cs = active && fpu_space;
     wire fpu_enabled = WITH_FPU && fpu_present;
     wire reply_valid = sent && reply_sync[1] == req;
     assign {addr, wdata, read_cycle, fc, size} = board_payload;
@@ -144,6 +155,19 @@ module pb030_cpu #(
         end
     end
 
+`ifdef PB030_MC68030
+    pb030_mc68030 cpu (
+        .clk(clk_k), .clk_2x(clk_f), .reset_n(reset_sync[1]),
+        .addr(core_addr), .as_n(core_as_n), .ds_n(core_ds_n), .read_cycle(core_read),
+        .fc(core_fc), .size(core_size), .wdata(core_wdata),
+        .rdata(fpu_cs ? fpu_rdata : result[34:3]),
+        .dsack_n(fpu_cs && fpu_enabled ? fpu_ack : reply_valid ? result[2:1] : 2'b11),
+        .berr(reply_valid && result[0]), .fpu_cycle(fpu_space && fpu_enabled),
+        .ipl_n(ipl_sync), .cache_disable(cache_disable), .reset_out_n(core_reset_out), .halted(halted),
+        .opcode_pc(opcode_pc), .debug_trap(debug_trap), .debug_d6(debug_d6), .debug_d7(debug_d7),
+        .debug_berr_frame(debug_berr_frame)
+    );
+`else
     // The kernel's clock is never above 25 MHz. At 33 MHz the pace counts
     // 33 clocks in 25 instead, so only code held up by the bus is slower.
     wire pace_33 = SPLIT_CLOCK && WITH_33MHZ && clock_sync == 2'd2;
@@ -164,11 +188,19 @@ module pb030_cpu #(
         .dbg_d6(debug_d6), .dbg_d7(debug_d7), .dbg_trg(), .dbg_exc(debug_exception), .dbg_pace(), .dbg_wrap(),
         .dbg_cache(), .dbg_mmuf(), .dbg_rpr(), .dbg_rpk(), .dbg_jtp(), .dbg_jte()
     );
+`endif
 
 `ifdef SIMULATION
     localparam FPU_UCODE = "";
 `else
     localparam FPU_UCODE = "rtl/fpu/ucode/";
+`endif
+    // The TG68K's split bus leaves it one fast clock late, so the FPU runs on
+    // phi2 there, as on the 25 MHz IIci. phi1 ends on the CPU's own edge.
+`ifdef PB030_MC68030
+    localparam FPU_PHI2 = 0;
+`else
+    localparam FPU_PHI2 = SPLIT_CLOCK;
 `endif
     generate
         if (WITH_FPU) begin : with_fpu
@@ -178,9 +210,7 @@ module pb030_cpu #(
                 .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}), .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}),
                 .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"})
             ) fpu (
-                // The split bus leaves the CPU one fast clock late, so the FPU
-                // runs on phi2 there, as on the 25 MHz IIci.
-                .clk(fast_clk), .ce(SPLIT_CLOCK ? phi2 : phi1), .reset(!reset_sync[1] || !core_reset_out || !fpu_enabled),
+                .clk(fast_clk), .ce(FPU_PHI2 ? phi2 : phi1), .reset(!reset_sync[1] || !core_reset_out || !fpu_enabled),
                 .cs(fpu_cs && fpu_enabled), .rw(core_read), .a(core_addr[4:0]), .din(core_wdata),
                 .dout(fpu_rdata), .dsack_n(fpu_ack), .dbg_exop(), .dbg_clocks(), .dbg_err(), .dbg_state(), .dbg_busy()
             );
@@ -192,46 +222,68 @@ module pb030_cpu #(
 `endif
 endmodule
 
-// The 140 and 160 projects. The PLL's 25 MHz rising edge coincides with phi1.
-// Decide each whole pair one cycle ahead so HALT never strands a half cycle.
-module pb030_phases (
+// The 140 and 160 projects. The PLL's kernel clock rises with phi1. Decide
+// each whole pair one cycle ahead so HALT never strands a half cycle.
+module pb030_phases #(
+    parameter CLOCK_33 = 0,   // the PLL gives 66 and 33 MHz, not 50 and 25
+    parameter GATE_FAST = 0
+) (
     input wire fast_clk, kernel_clk, run,
-    // 0: 15.6672 MHz, 3: 7.8336 MHz, else 25 MHz (33 MHz is the pace's)
+    // 0: 15.6672 MHz, 3: 7.8336 MHz, 1: 25 MHz, 2: all the PLL gives (33 MHz
+    // with CLOCK_33, else the pace's)
     input wire [1:0] clock_id,
     output reg phi1 = 0, phi2 = 0,
-    output wire clk_k
+    output wire clk_k,   // the enabled kernel clocks
+    output wire clk_f    // the two fast clocks of each, with GATE_FAST
 );
-    // Sample midway between PLL edges to identify the upcoming 50 MHz slot.
+    // Sample midway between PLL edges to identify the upcoming fast slot.
     reg before_rise = 0;
     always @(negedge fast_clk) before_rise <= !kernel_clk;
 
     // The slower clocks are averages that keep both phases of each enabled
-    // pair: 9792 or 4896 of every 15625.
-    wire slow = clock_id == 2'd0 || clock_id == 2'd3;
-    reg [13:0] fraction = 0;
-    wire [14:0] sum = {1'b0, fraction} + (clock_id == 2'd3 ? 15'd4896 : 15'd9792);
-    wire [14:0] remainder = sum - 15'd15625;
+    // pair. Rates are in units of 1600 Hz.
+    localparam [15:0] FULL = CLOCK_33 ? 16'd20625 : 16'd15625;
+    wire slow = clock_id != 2'd2 && (CLOCK_33 || clock_id != 2'd1);
+    wire [15:0] rate = clock_id == 2'd3 ? 16'd4896 : clock_id == 2'd0 ? 16'd9792 : 16'd15625;
+    reg [14:0] fraction = 0;
+    wire [15:0] sum = {1'b0, fraction} + rate;
+    wire [15:0] remainder = sum - FULL;
     reg enable_pair = 0;
     always @(posedge fast_clk) begin
         if (before_rise) begin
-            enable_pair <= run && (!slow || sum >= 15'd15625);
+            enable_pair <= run && (!slow || sum >= FULL);
             if (run && slow)
-                fraction <= sum >= 15'd15625 ? remainder[13:0] : sum[13:0];
+                fraction <= sum >= FULL ? remainder[14:0] : sum[14:0];
         end
         // Same falling edge of kernel_clk as the clock control block.
         phi1 <= !before_rise && enable_pair;
         phi2 <= phi1;
     end
 
+    pb030_clock_gate kernel_gate (.clk(kernel_clk), .enable(enable_pair), .gated(clk_k));
+    generate if (GATE_FAST) begin : fast
+        // Held across the falling edges ahead of both fast clocks of the pair.
+        reg fast_pair = 0;
+        always @(posedge fast_clk) if (!before_rise) fast_pair <= enable_pair;
+        pb030_clock_gate fast_gate (.clk(fast_clk), .enable(fast_pair), .gated(clk_f));
+    end else begin : no_fast
+        assign clk_f = 1'b0;
+    end endgenerate
+endmodule
+
+// enable is taken on the falling edge of clk, so clk's pulses stay whole.
+module pb030_clock_gate (
+    input wire clk, enable,
+    output wire gated
+);
 `ifdef SIMULATION
     reg gate = 0;
-    always @(negedge kernel_clk) gate <= enable_pair;
-    assign clk_k = kernel_clk && gate;
+    always @(negedge clk) gate <= enable;
+    assign gated = clk && gate;
 `else
     altclkctrl #(
         .clock_type("Global Clock"), .number_of_clocks(1),
         .ena_register_mode("falling edge"), .intended_device_family("Cyclone V")
-    ) kernel_gate (.inclk({3'b000, kernel_clk}), .clkselect(2'b00),
-                   .ena(enable_pair), .outclk(clk_k));
+    ) gate (.inclk({3'b000, clk}), .clkselect(2'b00), .ena(enable), .outclk(gated));
 `endif
 endmodule

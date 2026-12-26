@@ -6,6 +6,7 @@
 module pb030_board #(
     parameter PB140_ONLY = 0,
     parameter SPLIT_CLOCK = 0,
+    parameter CLOCK_33 = 0,
     parameter WITH_FPU = !PB140_ONLY
 ) (
     input  wire        clk,
@@ -130,7 +131,7 @@ module pb030_board #(
     wire [24:0] debug_trap;
     wire [63:0] debug_berr_frame;
     wire halted;
-    pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .SPLIT_CLOCK(SPLIT_CLOCK), .WITH_33MHZ(!PB140_ONLY),
+    pb030_cpu #(.BOARD_CLOCK(PB140_ONLY), .SPLIT_CLOCK(SPLIT_CLOCK), .WITH_33MHZ(!PB140_ONLY), .CLOCK_33(CLOCK_33),
                 .WITH_FPU(WITH_FPU)) cpu (
         .opcode_pc(opcode_pc), .halted(halted),
         .debug_d6(debug_d6), .debug_d7(debug_d7), .debug_trap(debug_trap),

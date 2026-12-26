@@ -121,9 +121,34 @@ Both PMU handshake pins are active low. `NNN` counts acknowledged board transfer
 
 It leaves three files in the build folder: `io.log` (every 68000 I/O access, repeats folded, with the nearest program fetch), `pc.log` (the busiest 256-byte code pages per 50 ms, so a stall shows as one page taking every fetch) and `screen.pbm` (video RAM at the end). Declare registers with initializers at module scope, not inside `always` blocks: Verilator reinitializes a block-local declaration on every pass, unlike Quartus.
 
+## The 68030
+
+There are two, picked in the `.qsf`. With `PB030_MC68030` defined the core has Bender's 68030 (`rtl/cpu/mc68030`, unmodified from MacIIfx_MiSTer at a93be9e, GPL-3.0-or-later); without it, the TG68K-based one (`rtl/tg68k`). `MacPowerBook140.qsf` defines it. The 160 project stays on the TG68K until the new CPU has booted a 140 on hardware.
+
+**Why.** Room for the 68882. In the 140's last fit with the TG68K (32,490 ALMs, 78%) the CPU and its wrapper take 14,624. In the IIvx, Bender's CPU, its adapter and the same 68882 take 12,900 together. That puts a 170 at about 30,800 ALMs (73%), an estimate until it is built. With the TG68K a 170 took 37,977 (91%) and missed timing by 3.242 ns.
+
+- **Clocks.** `rtl/pb030_mc68030.sv` takes the PLL's 25 and 50 MHz. The CPU's own clock enable does not slow its bus, so `pb030_phases` gates both clocks instead, one kernel clock and its two fast clocks at a time. The slower speeds and the PMU's HALT are skipped pairs, which the CPU cannot see.
+- **33 MHz is real with this CPU.** The 160 project's PLL then gives 33 and 66 MHz, and 25 MHz is 25 of every 33 clocks. The 68882 runs at the CPU's speed. The TG68K keeps its pace (below).
+- **Bus.** The crossing to the board clock is the same for both CPUs. Only what a 32-bit port answers is cached, which is RAM and ROM, as with the TG68K.
+- **One microcode word differs from Bender's**, at `$6B6` in `rtl/cpu/mc68030_ucode_prefetch.memh`, as in the LC II. A `PMOVE` to TC, SRP or CRP goes on with the instructions already prefetched, as a real 68030 does.
+- **Interrupts and the 68882.** This CPU takes an interrupt while the 68882 says busy, but then starts the instruction over. The wrapper clears Interrupts Allowed in that reply, as in the IIvx.
+- **Trace overlays.** `rtl/cpu/mc68030_top_trace.sv` is the CPU with debug outputs added. After taking a newer CPU, run `scripts/gen_cpu_trace.py`.
+
+| ns per pass, simulated at 25 MHz | TG68K, paced | Bender's |
+| --- | --- | --- |
+| Cached `DBRA` (6 clocks on a real 68030) | 240 | 320 |
+| Ten cached `ADD.L D0,D1` and a `DBRA` | 1047 | 1127 |
+| Ten `MOVE.L (A0),D0` from the data cache and a `DBRA` | 2248 | 2727 |
+| Ten `MULU.W D0,D1` and a `DBRA` | 11447 | 11923 |
+| Ten `MOVE.L D0,(A0)` to RAM and a `DBRA` | 9136 | 8945 |
+
+The TG68K is held to the 68030 manual's times and Bender's runs at its own, so tight cached loops are up to a third slower.
+
+The benches take `CPU=mc68030` or, by default, `CPU=tg68k`. `run-pb160-cpu.sh` also runs a loop on the 68882 under random interrupts, HALTs and speed changes. That test fails if the interrupt workaround is taken out. For boots of the real ROM, `QUICK=1` with `run-pb030-models.sh +boot` cuts the ROM's checksum, RAM tests and chime short (`sim/bus/pb030_quick_rom.py`); they take over six seconds of machine time.
+
 ## PowerBook 140, 145, 145B and 170
 
-**The 170 is a build option.** It is on the menu, with its 68882, only when `MAC_POWERBOOK_170` is defined in `MacPowerBook140.qsf`. With it the core took 37,977 of 41,910 ALMs (91%), fitted for 87 minutes and missed setup on both CPU clocks, by up to 3.242 ns (2026-12-24). Without it a saved 170 runs as the 140.
+The 170 and its 68882 are on the menu when `MAC_POWERBOOK_170` is defined in `MacPowerBook140.qsf`, as it is by default. Without it a saved 170 runs as the 140.
 
 One RBF covers the Jaws models. OSD **Model** (status bits 40:39) is taken at reset, and `rtl/pb030_models.sv` holds the settings.
 
@@ -139,7 +164,7 @@ One RBF covers the Jaws models. OSD **Model** (status bits 40:39) is taken at re
 - Gestalt machine (`mach`), from Apple's 145 and 145B notes and TIL 9095: the 140 is 25 and the 170 is 21. The 145 is 25 under 7.0.1 and 54 from 7.1 on. The 145B is also 54, and Apple says software cannot tell it from a 145. Under 7.0.1 the Battery desk accessory also offers no 16 MHz power saving on a 145; 7.1's PowerBook control panel does.
 - Since these models were added, the 140 runs its CPU like the 160: a 50 MHz bus and a 25 MHz kernel clock, with kernel clocks skipped for the slower speeds. Before that (A07 and older) it ran from the 31.3344 MHz board clock. In simulation the 140's code runs at the same speed on both, but VIA polling loops run twice as fast: the ROM's own calibration (`TimeVIADB`, `$CEA`) reads 780 instead of 391. The ROM scales its PMU timeouts by it, and repeated `$69` status reads gave no errors at either CPU speed.
 - **Sound, on every 68030 PowerBook:** the EASC drives the speaker itself, and the ROM sets the volume in the EASC (`$806`). The DFAC on the MISC GLU's port B is only in the microphone path (MAME's PowerBook driver says so too), and the core has no microphone. The ROM sends it `$00` at startup (`$8C722` in the 140 ROM, `$8C6EA` in the 160's) and then plays the chime. Up to A11 and A17 the core ran playback through a DFAC model that took `$00` as mute, so none of these models made a sound. In simulation with the 160 ROM the chime peaked at 16,470 in the EASC and 0 at the output; now both match. The PMU's sound power is the only mute left.
-- The 68882's enable is `phi2` there, and `rtl/pb030_cpu.sdc` gives its arithmetic unit two 50 MHz clocks, both as on the 25 MHz IIci.
+- The 68882's enable is `phi1`, or `phi2` with the TG68K as on the 25 MHz IIci. Either way `rtl/pb030_cpu.sdc` gives its arithmetic unit two 50 MHz clocks.
 
 `PB140_DIR=<folder with boot0.rom and boot2.rom> sh sim/bus/run-pb030-models.sh` checks every model against the real ROM and PMU firmware: identification, the ROM's speed routine, measured CPU speed, Econo, straps, RAM size and the FPU. `sh sim/bus/run-pb160-cpu.sh` checks the clocks and the 68882 without any ROM. Both run in WSL.
 
@@ -159,7 +184,7 @@ One RBF covers the Jaws models. OSD **Model** (status bits 40:39) is taken at re
 - The ROM has one product entry for all three, with box flag `$1B`, which is the 180's Gestalt value (box flag plus 6). That the 160 and 165 get their own values from system software is inferred; it has not been seen running.
 - The GSC's panel ID (register 1) picks one of eight register sets at `$4088ADAA`. The core answers 5 for every model. Which ID each panel gave is not known, and the core draws the same picture for all of them.
 
-**33 MHz is a paced speed, not a 33 MHz clock.** The 160's last build (A15) reports 29.5 MHz as the limit of the 68030 kernel's clock and 63.3 MHz for the bus clock beside it, where a real 33 MHz needs 33 and 66. So the clocks stay at 25 and 50 MHz for every model, with no new crossing and no new timing exception. The kernel runs ahead of a real 68030 and is held to the manual's instruction times by the pace in `rtl/tg68k/tg68k.v`. For the 165 and 180 that pace counts 33 clocks in every 25 (`pace_33`). With the pace off or at 25 MHz the counters step as before.
+**With the TG68K, 33 MHz is a paced speed, not a 33 MHz clock.** The 160's last build (A15) reports 29.5 MHz as the limit of the 68030 kernel's clock and 63.3 MHz for the bus clock beside it, where a real 33 MHz needs 33 and 66. So the clocks stay at 25 and 50 MHz for every model, with no new crossing and no new timing exception. The kernel runs ahead of a real 68030 and is held to the manual's instruction times by the pace in `rtl/tg68k/tg68k.v`. For the 165 and 180 that pace counts 33 clocks in every 25 (`pace_33`). With the pace off or at 25 MHz the counters step as before.
 
 | ns per pass, simulated | 160 | 165, 180 |
 | --- | --- | --- |
@@ -170,9 +195,9 @@ One RBF covers the Jaws models. OSD **Model** (status bits 40:39) is taken at re
 | Ten `MOVE.L D0,(A0)` to RAM and a `DBRA` | 9137 | 9137 |
 
 - Code that waits for RAM, ROM or I/O runs no faster than on the 160. The core's memory is the limit there on every model.
-- The 180's 68882 runs at 25 MHz, because its enable is the CPU's own 25 MHz phase.
+- With the TG68K the 180's 68882 runs at 25 MHz, because its enable is the CPU's own 25 MHz phase.
 
-**Room for the 180.** The 160 took 33,978 of 41,910 ALMs in A15, and the 68882 5,441 in the 140 core's A08 build. With a few dozen for the pace, expect about 34,000 without the 68882 and 39,500 (94%) with it. A08 routed at 38,114 with 91% peak vertical wiring use. A 40,003 ALM build of the retired all-model project failed on congestion at 99%. So the 180 is off by default, and the project builds the 160 and 165. To try it, uncomment `MAC_POWERBOOK_180` in `MacPowerBook160.qsf`. If that does not route, removing `pb160_trace` saves about 470 ALMs.
+**Room for the 180.** These figures are for the TG68K. With Bender's CPU expect about 32,400 (77%) with the 68882. Both then run from 66 and 33 MHz; the IIvx's 2026-12-25 fit has the same pair at 65 and 32.5 MHz and met those clocks with 0.107 ns to spare at 94% full. The 160 took 33,978 of 41,910 ALMs in A15, and the 68882 5,441 in the 140 core's A08 build. With a few dozen for the pace, expect about 34,000 without the 68882 and 39,500 (94%) with it. A08 routed at 38,114 with 91% peak vertical wiring use. A 40,003 ALM build of the retired all-model project failed on congestion at 99%. So the 180 is off by default, and the project builds the 160 and 165. To try it, uncomment `MAC_POWERBOOK_180` in `MacPowerBook160.qsf`. If that does not route, removing `pb160_trace` saves about 470 ALMs.
 
 `PB160_DIR=<folder with boot0.rom and boot2.rom> sh sim/bus/run-pb030-models.sh` runs the same checks as for the 140 family on all three models, and prints the times above. In `sim/system/run.sh` the unmodified ROM ran for 3 seconds of machine time on each model. All three finished the ROM checksum, identified the board, played the chime and were writing patterns through RAM (code at `$408477F4`), with the LCD still blank and the same 101 bus errors from probing. The 160's first second matched the previous RTL access for access. No model has been simulated as far as a disk, and the 165 and 180 have not been built or tried on hardware.
 

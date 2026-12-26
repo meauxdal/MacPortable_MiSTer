@@ -1503,13 +1503,19 @@ assign {pb030_pram_sd_rd, pb030_pram_sd_wr, pb030_pram_pending, pb030_pram_din} 
 
 wire pb030_cpu_clk, pb030_kernel_clk, pb030_cpu_clock_locked;
 `ifdef MAC_POWERBOOK_030
+// Bender's 68030 runs at a real 33 MHz. The TG68K stays at 25 and is paced.
+`ifdef PB030_MC68030
+localparam PB030_CLOCK_33 = 1;
+`else
+localparam PB030_CLOCK_33 = 0;
+`endif
 pll_pb030 pb030_pll (
     .refclk(CLK_50M), .outclk(pb030_cpu_clk), .kernel_clk(pb030_kernel_clk),
     .locked(pb030_cpu_clock_locked)
 );
 
 `ifdef MAC_POWERBOOK_160
-pb030_board #(.WITH_FPU(PB160_FPU), .SPLIT_CLOCK(1)) powerbook (
+pb030_board #(.WITH_FPU(PB160_FPU), .SPLIT_CLOCK(1), .CLOCK_33(PB030_CLOCK_33)) powerbook (
 	.trace_mode(status[47:46]),
 `else
 pb030_board powerbook (
