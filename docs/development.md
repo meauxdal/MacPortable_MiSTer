@@ -123,7 +123,7 @@ It leaves three files in the build folder: `io.log` (every 68000 I/O access, rep
 
 ## The 68030
 
-There are two, picked in the `.qsf`. With `PB030_MC68030` defined the core has Bender's 68030 (`rtl/cpu/mc68030`, unmodified from MacIIfx_MiSTer at a93be9e, GPL-3.0-or-later); without it, the TG68K-based one (`rtl/tg68k`). `MacPowerBook140.qsf` defines it. The 160 project stays on the TG68K until the new CPU has booted a 140 on hardware.
+There are two, picked in the `.qsf`. With `PB030_MC68030` defined the core has Bender's 68030 (`rtl/cpu/mc68030`, unmodified from MacIIfx_MiSTer at a93be9e, GPL-3.0-or-later); without it, the TG68K-based one (`rtl/tg68k`). `MacPowerBook140.qsf` defines it, and so does `MacPowerBook160.qsf` since 2026-12-26 (not built yet).
 
 **Why.** Room for the 68882. In the 140's last fit with the TG68K (32,490 ALMs, 78%) the CPU and its wrapper take 14,624. In the IIvx, Bender's CPU, its adapter and the same 68882 take 12,900 together. That puts a 170 at about 30,800 ALMs (73%), an estimate until it is built. With the TG68K a 170 took 37,977 (91%) and missed timing by 3.242 ns.
 
