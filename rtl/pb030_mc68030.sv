@@ -57,9 +57,12 @@ module pb030_mc68030 (
     wire exception, dispatch, reg_we, reset_oe;
     wire [4:0] reg_addr;
     wire [1:0] reg_size;
-    // The microcode is Bender's but for the word at $6B6. A PMOVE to TC, SRP
-    // or CRP goes on with the instructions already prefetched, as a real
-    // 68030 does, instead of fetching them again through the new map.
+    // The microcode is Bender's but for two changes. At $6B6, a PMOVE to TC,
+    // SRP or CRP goes on with the instructions already prefetched, as a real
+    // 68030 does, instead of fetching them again through the new map. At $32A,
+    // $332 and $6D3-$6FC, a bit field in memory is read and written with only
+    // the bytes it covers, not always four, so that one in an I/O register
+    // leaves the next registers alone.
     mc68030_top_trace #(
         .CPU_MODEL(2), .DECODE_HEX({ROMS, "mc68030_decode.memh"}),
         .UCODE_HEX({UCODE, "mc68030_ucode_prefetch.memh"})
