@@ -7,6 +7,11 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## PowerBook 140 series works with sound, reported 2026-12-27
+
+- The user: “powerbook 140 series all work and play sound now. 170 FPU not tested yet”. First report that the sound fix (f17f1e5) works on hardware. The RBF tag was not stated. A15 (built 2026-12-26 20:15) was the newest before that day.
+- The user then set these aside for a retest of every PowerBook, because the CPU changed: “we need to retest all of these with our latest changes”. That is 583f360 (memory bit fields). 140_A16 (built 2026-12-27 07:56) is the first build with it.
+
 ## PowerBook 170 works, 2026-12-26
 
 - The user: “pb170 works fine.” First hardware report for the 170, and for Bender's 68030 in this core. The RBF tag was not stated; A14 (built 2026-12-25 20:43) is the newest and the first with that CPU and the 170. Sound, sleep and FPU software were not mentioned.
