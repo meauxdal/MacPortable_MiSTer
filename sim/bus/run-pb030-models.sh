@@ -43,7 +43,7 @@ verilator --binary --timing -j 0 -O3 -MAKEFLAGS "OPT_FAST=-O2" --x-assign fast -
     "$root/sim/bus/tb_pb030_models.sv" "$R/adb_bus.sv" "$R/se30_via.v" "$R/se30_rtc.v" \
     "$R/pmu/m740.sv" "$R/pmu/m50753.sv" "$R/pmu/pb030_pmu.sv" \
     $(ls "$R"/pb030_*.sv | grep -v pb030_mc68030) \
-    "$R/pb140_trace.sv" "$R/pb160_trace.sv" "$R/trace_hex_glyph.sv" "$R/easc.sv" "$R/rate_enable.sv" \
+    "$R/pb160_trace.sv" "$R/trace_hex_glyph.sv" "$R/easc.sv" "$R/rate_enable.sv" \
     "$R/fpu/se30_fpu.v" "$R/fpu/se30_fpu_apu.v" "$R/fpu/se30_fpu_cond.v" "$R/fpu/se30_fpu_unpack.v" \
     > build.log 2>&1 || { grep '%Error' build.log; exit 1; }
 result=0

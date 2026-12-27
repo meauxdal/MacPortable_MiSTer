@@ -54,9 +54,6 @@ module m50753 #(parameter DUAL_ROM = 0)
 	// the CPU's own RAM writes, for observers: a one-clock pulse
 	output wire        cpu_ram_wr,
 	output wire [7:0]  cpu_ram_addr,
-	output wire [7:0]  cpu_ram_data,
-	output wire        cpu_rom_rd,
-	output wire [15:0] cpu_addr,
 
 	// ports: pin value read = (pin_in & ~dir) | (latch & dir)
 	input  wire [7:0]  p0_in, p1_in, p2_in, p3_in,
@@ -172,9 +169,6 @@ module m50753 #(parameter DUAL_ROM = 0)
 	// for PRAM changes, is held in reset for an image load).
 	assign cpu_ram_wr   = we && sel_ram;
 	assign cpu_ram_addr = addr[7:0];
-	assign cpu_ram_data = dout;
-	assign cpu_rom_rd   = re && sel_rom;
-	assign cpu_addr     = addr;
 	always @(posedge clk) begin
 		if (cpu_ram_wr)
 			ram[addr[7:0]] <= dout;

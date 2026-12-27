@@ -7,6 +7,10 @@ The user runs the same two tests every time unless noted:
 - **Floppy:** System Tools 6.0.8 (`System Tools.dsk`) in the internal drive, no SCSI disk.
 - **SCSI:** Mac OS 7.5 on a SCSI hard disk image (volume "Macintosh HD").
 
+## PowerBook 170 works, 2026-12-26
+
+- The user: “pb170 works fine.” First hardware report for the 170, and for Bender's 68030 in this core. The RBF tag was not stated; A14 (built 2026-12-25 20:43) is the newest and the first with that CPU and the 170. Sound, sleep and FPU software were not mentioned.
+
 ## PowerBook 160 and 165 work, no sound heard, 2026-12-25
 
 - The user: “160 works, sleep works”, “165 works, about this mac shows 165, sleep works”. First hardware report of sleep on these two. The RBF tag was not stated; A17 (built 2026-12-25 15:08) is the newest and was the one up for testing.

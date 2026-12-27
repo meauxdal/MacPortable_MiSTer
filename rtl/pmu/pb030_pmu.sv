@@ -26,12 +26,7 @@ module pb030_pmu (
     output wire        cpu_halt_n,
     output wire        cpu_reset_n,
     output wire        disp_blank,
-    output wire        sound_off,
-    // For the blackout trace
-    output wire        ram_wr,
-    output wire        rom_rd,
-    output wire [15:0] mcu_addr,
-    output wire [7:0]  ram_data
+    output wire        sound_off
 );
     // MiSTer WIDE data arrives low byte first, with host cycles spaced
     // apart. Send the high byte on the next fabric cycle.
@@ -91,7 +86,7 @@ module pb030_pmu (
         .rom_data(rom_wr ? rom_data[7:0] : high_data),
         .rom_bank(rom_bank), .rom_write_bank(rom_wr ? rom_write_bank : high_bank),
         .ext_we(1'b0), .ext_addr(8'd0), .ext_din(8'd0), .ext_q(),
-        .cpu_ram_wr(ram_wr), .cpu_ram_addr(), .cpu_ram_data(ram_data), .cpu_rom_rd(rom_rd), .cpu_addr(mcu_addr),
+        .cpu_ram_wr(), .cpu_ram_addr(),
         .p0_in(8'hff), .p0_out(p0_out), .p0_dir(p0_dir),
         .p1_in({4'b1000, charger_on, 1'b0, anykey, 1'b0}),
         .p1_out(p1_out), .p1_dir(p1_dir),

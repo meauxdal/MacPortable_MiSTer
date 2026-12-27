@@ -125,7 +125,7 @@ It leaves three files in the build folder: `io.log` (every 68000 I/O access, rep
 
 There are two, picked in the `.qsf`. With `PB030_MC68030` defined the core has Bender's 68030 (`rtl/cpu/mc68030`, unmodified from MacIIfx_MiSTer at a93be9e, GPL-3.0-or-later); without it, the TG68K-based one (`rtl/tg68k`). `MacPowerBook140.qsf` defines it, and so does `MacPowerBook160.qsf` since 2026-12-26 (not built yet).
 
-**Why.** Room for the 68882. In the 140's last fit with the TG68K (32,490 ALMs, 78%) the CPU and its wrapper take 14,624. In the IIvx, Bender's CPU, its adapter and the same 68882 take 12,900 together. That puts a 170 at about 30,800 ALMs (73%), an estimate until it is built. With the TG68K a 170 took 37,977 (91%) and missed timing by 3.242 ns.
+**Why.** Room for the 68882. In the 140's last fit with the TG68K (32,490 ALMs, 78%) the CPU and its wrapper take 14,624. In the IIvx, Bender's CPU, its adapter and the same 68882 take 12,900 together. The 140 project with the 170 came to 30,107 ALMs (72%) in A14, which works as a 170 on hardware. With the TG68K a 170 took 37,977 (91%) and missed timing by 3.242 ns.
 
 - **Clocks.** `rtl/pb030_mc68030.sv` takes the PLL's 25 and 50 MHz. The CPU's own clock enable does not slow its bus, so `pb030_phases` gates both clocks instead, one kernel clock and its two fast clocks at a time. The slower speeds and the PMU's HALT are skipped pairs, which the CPU cannot see.
 - **33 MHz is real with this CPU.** The 160 project's PLL then gives 33 and 66 MHz, and 25 MHz is 25 of every 33 clocks. The 68882 runs at the CPU's speed. The TG68K keeps its pace (below).
@@ -201,25 +201,6 @@ One RBF covers the Jaws models. OSD **Model** (status bits 40:39) is taken at re
 
 `PB160_DIR=<folder with boot0.rom and boot2.rom> sh sim/bus/run-pb030-models.sh` runs the same checks as for the 140 family on all three models, and prints the times above. In `sim/system/run.sh` the unmodified ROM ran for 3 seconds of machine time on each model. All three finished the ROM checksum, identified the board, played the chime and were writing patterns through RAM (code at `$408477F4`), with the LCD still blank and the same 101 bus errors from probing. The 160's first second matched the previous RTL access for access. No model has been simulated as far as a disk, and the 165 and 180 have not been built or tried on hardware.
 
-## PowerBook 140 blackout trace
+## PowerBook 140 blackout trace (removed)
 
-`rtl/pb140_trace.sv` freezes the machine state when the LCD blanks after running, or when the CPU halts, and draws it over the top of the screen until the LCD next comes on. It is on by default. OSD Advanced, "Blackout trace" has Automatic, Show now (a live view for checking it) and Off. A normal Sleep or Shut Down shows it too.
-
-Each row is four groups of 8 hex digits.
-
-| Row | Contents |
-| --- | --- |
-| 1 | Flags `B14KHSRP`, CPU opcode PC, CPU address, `00` and PMU RAM `$2C-$2E` |
-| 2 | Last 8 PMU command bytes (writes to `$11`, two groups, newest right), PMU `$13-$16` (command arguments), PMU `$21-$24` (battery status, level, temperature, charge state) |
-| 3 | Last 8 PMU jumps, by the address before each, newest right |
-| 4 | Last two CPU exceptions, newest right: vector, `00`, opcode, then PC. A-line traps and interrupts are left out |
-
-| Flag digit | Meaning, bit 3 to bit 0 |
-| --- | --- |
-| K | 1 LCD blanked, 2 CPU halted, 3 shown by hand |
-| H | Bit 0: CPU double fault halt |
-| S | Bit 1: CPU address strobe inactive, bit 0: sound off |
-| R | Board reset released, PMU's CPU reset released, PMU's CPU halt released, power requested |
-| P | Unused, LCD blanked, PMREQ pin, PMACK pin |
-
-Reading row 2: commands ending `7E70` with `4D415454` (`MATT`) are a proper power-off, asked for by the Mac. `7E70AA` is a power-off command with a wrong signature: PMU v2 replies with an error and powers off anyway (`$F2A3-$F2B9`, confirmed in simulation). `7F` is Sleep. Without `7E` or `7F` at the end, the PMU acted by itself and row 3 shows from where: `EAD7` is the dead battery check, `E94B-E953` the power switch. R below 8 means the whole board was reset.
+The on-screen trace that froze the PMU, CPU and board state when the LCD blanked was removed on 2026-12-26: the blackouts had not come back since A07, and it also drew over a normal Sleep or Shut Down. If they return, `git show c3f2cb2` added it, and the last version of `rtl/pb140_trace.sv` and its row format are in 1af0174.

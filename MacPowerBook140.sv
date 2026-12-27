@@ -47,8 +47,6 @@ localparam CONF_STR = {
     "P3-;",
     "P3OL,Power on,Key press,Automatic;",
     "P3OV,Internal floppy,Connected,Unplugged;",
-    "P3-;",
-    "P3O[44:43],Blackout trace,Automatic,Show now,Off;",
     "H6-,Check boot0.rom;",
     "H7-,Check boot2.rom;",
     // The notice takes the blank row's place, so nothing moves
@@ -209,7 +207,6 @@ wire [13:0] lcd_addr;
 wire [15:0] lcd_wdata, lcd_rdata;
 wire [1:0] lcd_bytes;
 wire lcd_hs, lcd_vs, lcd_de, lcd_vblank_n, lcd_pixel;
-wire [7:0] board_luma;
 portableVideo lcd (
     .clk(clk_sys), .selectVRAM(lcd_select), .cpuAddr(lcd_addr), .cpuDataIn(lcd_wdata),
     ._cpuRW(lcd_read), ._cpuUDS(!lcd_bytes[1]), ._cpuLDS(!lcd_bytes[0]), .cpuDataOut(lcd_rdata),
@@ -219,8 +216,7 @@ portableVideo lcd (
 assign CLK_VIDEO = clk_sys;
 assign CE_PIXEL = 1'b1;
 assign {VGA_HS, VGA_VS, VGA_DE} = {lcd_hs, lcd_vs, lcd_de};
-// The board draws its blackout trace over the LCD picture.
-assign {VGA_R, VGA_G, VGA_B} = {3{board_luma}};
+assign {VGA_R, VGA_G, VGA_B} = {24{lcd_pixel}};
 assign {VGA_F1, VGA_SL} = 0;
 wire [1:0] ar = status[8:7];
 video_freak video_freak (
@@ -381,7 +377,7 @@ pll_pb030 pb030_pll (
 );
 
 pb030_board #(.PB140_ONLY(1), .SPLIT_CLOCK(1), .WITH_FPU(PB170_FPU)) powerbook (
-    .trace_mode(status[44:43]),
+    .trace_mode(2'd0),
     .clk(clk_sys), .cpu_clk(cpu_clk), .kernel_clk(kernel_clk), .phi1(clk16_en),
     .clock_id(model_clock), .ram_mb(model_ram), .fpu_present(fpu_present), .active_matrix(active_matrix),
     .niagara(1'b0), .monitor(3'd0), .vsc_video_clk(1'b0), .vsc_vblank_toggle(1'b0),
@@ -401,6 +397,6 @@ pb030_board #(.PB140_ONLY(1), .SPLIT_CLOCK(1), .WITH_FPU(PB170_FPU)) powerbook (
     .mono_select(lcd_select), .mono_addr(lcd_addr), .mono_wdata(lcd_wdata),
     .mono_bytes(lcd_bytes), .mono_read(lcd_read), .mono_blank(lcd_blank), .mono_rdata(lcd_rdata),
     .mono_hs(lcd_hs), .mono_vs(lcd_vs), .mono_vblank_n(lcd_vblank_n), .mono_de(lcd_de), .mono_pixel(lcd_pixel),
-    .hsync(), .vsync(), .vblank_n(), .de(), .luma(board_luma), .audio_l(mac_l), .audio_r(mac_r)
+    .hsync(), .vsync(), .vblank_n(), .de(), .luma(), .audio_l(mac_l), .audio_r(mac_r)
 );
 endmodule
