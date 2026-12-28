@@ -8,7 +8,7 @@ must occur exactly once.
 from pathlib import Path
 
 cpu = Path(__file__).resolve().parent.parent / "rtl" / "cpu"
-text = (cpu / "mc68030" / "mc68030_top.sv").read_text().replace("\r\n", "\n")
+text = (cpu / "mc68030" / "mc68030_top.sv").read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
 def replace(old, new):
@@ -49,4 +49,4 @@ replace("""	wire _unused_ok = """, """	assign trace_ir         = ir_q;
 	assign trace_wdata      = rf_d_wdata;
 
 	wire _unused_ok = """)
-(cpu / "mc68030_top_trace.sv").write_text(text, newline="\n")
+(cpu / "mc68030_top_trace.sv").write_text(text, encoding="utf-8", newline="\n")

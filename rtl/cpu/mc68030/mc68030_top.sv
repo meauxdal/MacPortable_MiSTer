@@ -356,7 +356,7 @@ module mc68030_top
 	wire is_df_load_fa   = is_ff_op && (uword.imm16 == 16'hDF01);
 	wire is_b101_pop     = is_ff_op && (uword.imm16 == 16'hB101) && (flt_idx_q >= 5'd13);
 	wire is_b1ff_restore = is_ff_op && (uword.imm16 == 16'hB1FF);
-	wire is_cp_sz_ovr    = is_ff_op && ((uword.imm16 == 16'hC004) || (uword.imm16 == 16'hC005));
+	wire is_cp_sz_ovr    = is_ff_op && ((uword.imm16 == 16'hC004) || (uword.imm16 == 16'hC005) || (uword.imm16 == 16'hC009));
 
 	op_size_t cp_chunk_sz;
 	logic [2:0] cp_chunk_bytes;
@@ -630,7 +630,7 @@ module mc68030_top
 			5'd7:  fmt_frame_word = flt_baddr_q;
 			5'd8:  fmt_frame_word = {flt_kind_q, flt_part_q[24], tr_t1_q, tr_t0_q, chg_flow_q, uflags_q, 1'b0, 4'h0, flt_upc_state_q[47:32]};
 			5'd9:  fmt_frame_word = mdr_q;
-			5'd10: fmt_frame_word = {3'd0, bf_w_q, flt_part_q[23:0]};
+			5'd10: fmt_frame_word = {bf_off_q[2:0], bf_w_q, flt_part_q[23:0]};
 			5'd11: fmt_frame_word = {ir_q, ctrl_ext_q};
 			5'd12: fmt_frame_word = {idx_ext_q, movem_mask_q};
 			default: fmt_frame_word = rf_b_rdata;
@@ -837,7 +837,8 @@ module mc68030_top
 	wire dmem_is_phys= (eff_mem_op == MEM_PMMU_RD) || (eff_mem_op == MEM_PMMU_RMW_WR);
 	wire dmem_no_atc = dmem_is_phys || dmem_is_cir || (eff_mem_op == MEM_IACK) || (eff_mem_op == MEM_RMW_REL);
 
-	wire [31:0] cir_full_addr = {12'd0, 4'h2, ir_q[11:9], 8'd0, mar_out[4:0]};
+	wire [4:0]  cir_reg5      = is_cp_sz_ovr ? 5'h10 : mar_out[4:0];
+	wire [31:0] cir_full_addr = {12'd0, 4'h2, ir_q[11:9], 8'd0, cir_reg5};
 	wire [31:0] eff_dmem_la   = dmem_is_cir ? cir_full_addr : mar_out;
 	wire [31:0] eff_dmem_wdata= df_rerun_active ? flt_dob_q : mem_wdata_bus;
 	op_size_t   eff_dmem_size;
@@ -928,21 +929,118 @@ module mc68030_top
 	                             (ctrl_ext_q[4:0] == 5'd1)  ? dfc_q           : sfc_q;
 
 	// -----------------------------------------------------------------------
-	// Condition Selector Mux (COND_ALWAYS .. COND_RTE_FMT_LONG)
+	// Condition Selector Mux & Hardware CIR / <ea> Multi-Way Dispatch
 	// -----------------------------------------------------------------------
 	wire irq_pend_unmasked = nmi_pend || (ipl_level > sr_q[10:8]);
 	wire is_cp_cond_inst   = (ir_q[15:9] == 7'b1111_001) &&
 	                         ((ir_q[8:6] == 3'b001) || (ir_q[8:6] == 3'b010) || (ir_q[8:6] == 3'b011));
-	wire cir_is_null_prim  = (cir_resp_q[12:8] == 5'b01000) || (cir_resp_q[12:8] == 5'b01001);
-	wire cir_busy_cond     = !cir_resp_q[14] && cir_is_null_prim &&
-	                         (cir_resp_q[15] || (tr_t1_q && !cir_resp_q[1] && !is_cp_cond_inst));
-	wire cir_exc_cond      = !cir_resp_q[14] &&
-	                         ((cir_resp_q[12:8] == 5'b11100) ||
-	                          (cir_resp_q[12:8] == 5'b11101) ||
-	                          (cir_resp_q[12:8] == 5'b11110));
+	wire cir_is_null_prim  = !cir_resp_q[13] && (cir_resp_q[12:9] == 4'b0100);
+	wire cir_null_busy     = cir_resp_q[15] || (tr_t1_q && !cir_resp_q[1] && !is_cp_cond_inst);
+	wire cir_busy_cond     = !cir_resp_q[14] && cir_is_null_prim && cir_null_busy;
+	wire cir_is_exc_prim   = !cir_resp_q[15] && !cir_resp_q[13] &&
+	                         (cir_resp_q[12:10] == 3'b111) && (cir_resp_q[9:8] != 2'b11);
+	wire cir_exc_cond      = !cir_resp_q[14] && cir_is_exc_prim;
+	wire cir_is_creg_prim  = !cir_resp_q[13] && (cir_resp_q[12:8] == 5'b01100);
+	wire cir_is_mult_prim  = (cir_resp_q[12:8] == 5'b00001);
+	wire cir_is_ea_prim    = (cir_resp_q[12:11] == 2'b10);
+
+	// MC68030UM Table 10-4 ValidEA & §10.4.10 FMOVEM.X effective address legality
+	wire cp_ea_dn      = (ir_q[5:3] == 3'b000);
+	wire cp_ea_an      = (ir_q[5:3] == 3'b001);
+	wire cp_ea_pi      = (ir_q[5:3] == 3'b011);
+	wire cp_ea_pd      = (ir_q[5:3] == 3'b100);
+	wire cp_ea_bad     = (ir_q[5:3] == 3'b111) && (ir_q[2] && (ir_q[1] || ir_q[0]));
+	wire cp_ea_pc_i    = (ir_q[5:3] == 3'b111) && (ir_q[2] || ir_q[1]);
+	wire cp_ea_imm     = (ir_q[5:0] == 6'b111_100);
+	wire cp_ea_is_alt  = !cp_ea_pc_i;
+	wire cp_ea_is_data = !cp_ea_an;
+	wire cp_ea_is_mem  = !cp_ea_dn && !cp_ea_an;
+	wire cp_ea_is_ctrl = cp_ea_is_mem && !cp_ea_pi && !cp_ea_pd && !cp_ea_imm;
+
+	wire cp_vea_cat_ok = (cir_resp_q[9:8] == 2'b00) ? cp_ea_is_ctrl :
+	                     (cir_resp_q[9:8] == 2'b01) ? cp_ea_is_data :
+	                     (cir_resp_q[9:8] == 2'b10) ? cp_ea_is_mem  : 1'b1;
+	wire cp_vea_ok     = !cp_ea_bad && cp_vea_cat_ok && (cir_resp_q[10] || cp_ea_is_alt);
+	wire cp_mult_ea_ok = !cp_ea_bad &&
+	                     (cir_resp_q[13] ? ((cp_ea_is_ctrl && cp_ea_is_alt) || cp_ea_pd)
+	                                     : (cp_ea_is_ctrl || cp_ea_pi));
+
+	wire cir_prim_valid = cir_is_null_prim || cir_is_exc_prim || cir_is_creg_prim ||
+	                      (cir_is_mult_prim && cp_mult_ea_ok) ||
+	                      (cir_is_ea_prim && cp_vea_ok);
+
+	logic [2:0] cir_disp_idx;
+	always_comb begin
+		if (!cir_prim_valid)
+			cir_disp_idx = 3'd7;
+		else if (cir_resp_q[14])
+			cir_disp_idx = 3'd0;
+		else if (cir_is_null_prim)
+			cir_disp_idx = cir_null_busy ? 3'd1 : 3'd3;
+		else if (cir_is_exc_prim)
+			cir_disp_idx = 3'd2;
+		else if (cir_is_creg_prim)
+			cir_disp_idx = 3'd4;
+		else if (cir_is_mult_prim)
+			cir_disp_idx = 3'd5;
+		else
+			cir_disp_idx = 3'd6;
+	end
+
+	wire cp_fast_mem_ok = !cir_is_mult_prim && (cir_resp_q[7:0] != 8'd0);
+	wire cp_an_fast     = (ir_q[5:3] == 3'b010) && cp_fast_mem_ok;
+	wire cp_d16_fast    = (ir_q[5:3] == 3'b101) && cp_fast_mem_ok;
+	wire [3:0] cp_ea_disp_idx = (ir_q[5:4] == 2'b00)  ? {3'b000, cir_resp_q[13]}         :
+	                            cp_an_fast            ? (cir_resp_q[13] ? 4'd14 : 4'd12) :
+	                            cp_d16_fast           ? (cir_resp_q[13] ? 4'd15 : 4'd13) :
+	                            (ir_q[5:3] != 3'b111) ? {1'b0, ir_q[5:3]}                :
+	                                                    (4'd7 + {1'b0, ir_q[2:0]});
+
+	wire ef_no_ind = (pipe_ext16[2:0] == 3'b000);
+	logic [2:0] ef_disp_idx;
+	always_comb begin
+		if (!ef_no_ind) begin
+			ef_disp_idx = 3'd7;
+		end else if (!pipe_ext16[7]) begin
+			case ({pipe_ext16[6], pipe_ext16[5:4]})
+				3'b0_00, 3'b0_01: ef_disp_idx = 3'd0;
+				3'b0_10:          ef_disp_idx = 3'd1;
+				3'b0_11:          ef_disp_idx = 3'd2;
+				3'b1_00, 3'b1_01: ef_disp_idx = 3'd3;
+				3'b1_10:          ef_disp_idx = 3'd4;
+				default:          ef_disp_idx = 3'd5;
+			endcase
+		end else if (!pipe_ext16[6] && (pipe_ext16[5:4] == 2'b11)) begin
+			ef_disp_idx = 3'd6;
+		end else begin
+			ef_disp_idx = 3'd7;
+		end
+	end
+
+	wire cp_rem_nz     = (cp_rem_q != 8'd0);
+	wire cp_rem_ge4    = (cp_rem_q[7:2] != 6'd0);
+	wire cp_rem_gt4    = cp_rem_ge4 && (cp_rem_q != 8'd4);
+	wire is_c005_uword = is_ff_op && (uword.imm16 == 16'hC005);
+	wire is_c008_uword = is_ff_op && ((uword.imm16 == 16'hC008) || (uword.imm16 == 16'hC009));
+	wire cp_more_cond  = is_c008_uword  ? (cp_rem_gt4 || (cp_rem_q == 8'd3)) :
+	                     is_c005_uword  ? cp_rem_gt4                         :
+	                     uword.imm16[2] ? cp_rem_ge4                         : cp_rem_nz;
+
+	logic cir_bit_cond;
+	always_comb begin
+		case (uword.imm16[1:0])
+			2'd0:    cir_bit_cond = cir_resp_q[13];
+			2'd1:    cir_bit_cond = cir_resp_q[0];
+			2'd2:    cir_bit_cond = cir_resp_q[13] || !cp_rem_nz;
+			default: cir_bit_cond = cir_resp_q[14];
+		endcase
+	end
 
 	wire [5:0] bf_eff_w6    = (bf_w_q == 5'd0) ? 6'd32 : {1'b0, bf_w_q};
 	wire       bf_mem_5b    = ({3'd0, bf_off_q[2:0]} + bf_eff_w6) > 6'd32;
+	wire [4:0] bf_w_m1      = bf_w_q - 5'd1;
+	wire [5:0] bf_span_m1   = {3'd0, bf_off_q[2:0]} + {1'b0, bf_w_m1};
+	wire [2:0] bf_disp_idx  = bf_span_m1[5:3];
 
 	logic cond_mux;
 	always_comb begin
@@ -980,6 +1078,9 @@ module mc68030_top
 			COND_BF_MEM_5B:      cond_mux = bf_mem_5b;
 			COND_RTE_FMT_SHORT:  cond_mux = (ctrl_ext_q[15:12] == 4'h0) || (ctrl_ext_q[15:12] == 4'h1);
 			COND_RTE_FMT_LONG:   cond_mux = (ctrl_ext_q[15:12] == 4'hA) || (ctrl_ext_q[15:12] == 4'hB);
+			COND_CIR_BIT:        cond_mux = cir_bit_cond;
+			COND_CP_MORE:        cond_mux = cp_more_cond;
+			COND_CIR_AGAIN:      cond_mux = cir_null_busy;
 			default:             cond_mux = 1'b0;
 		endcase
 	end
@@ -1087,12 +1188,27 @@ module mc68030_top
 	                       dec_ready_now && !any_walk_enter;
 	wire bnd_priv_trap   = bnd_can_dispatch && dec_entry.priv_inst && !sr_q[13];
 
+	// 1-cycle hardware CIR response (0xC800), CP <ea> (0xC802), full-ext <ea> (0xC804), & BF 1..5B (0xC806) multi-way dispatch
+	wire        is_cp_multiway = is_ff_op && (uword.imm16[15:11] == 5'b11001);
+	wire        is_cp_cir_disp = is_cp_multiway && (uword.imm16[2:1] == 2'b00);
+	logic [3:0] cp_disp_off;
+	always_comb begin
+		case (uword.imm16[2:1])
+			2'b00:   cp_disp_off = {1'b0, cir_disp_idx};
+			2'b01:   cp_disp_off = cp_ea_disp_idx;
+			2'b10:   cp_disp_off = {1'b0, ef_disp_idx};
+			default: cp_disp_off = {1'b0, bf_disp_idx};
+		endcase
+	end
+	wire [10:0] cp_disp_upc    = uword.target_upc + {7'd0, cp_disp_off};
+
 	// Mid-coprocessor Come-Again + IA=1 interrupt preemption
-	wire mid_cp_irq_trap = !stall_seq && (uword.cond_sel == COND_CIR_BUSY) &&
+	wire mid_cp_irq_trap = !stall_seq &&
+	                       ((uword.cond_sel == COND_CIR_BUSY) || is_cp_cir_disp) &&
 	                       !cir_resp_q[14] && cir_is_null_prim && cir_resp_q[15] && cir_resp_q[8] &&
 	                       irq_pend_unmasked && wpb_empty;
 
-	// Combined fault/exception injection into u_ucode_rom
+	// Combined fault/exception injection & multi-way jump target into u_ucode_rom
 	logic        fault_inject_req;
 	logic [10:0] fault_target_upc;
 
@@ -1118,6 +1234,13 @@ module mc68030_top
 		end else if (!in_pmmu_walk && (sync_held_wpb_flt || sync_mmu_fault || sync_dmem_berr || sync_ext_fault)) begin
 			fault_inject_req = 1'b1;
 			fault_target_upc = UPC_BUS_ERR_LONG;
+		end else if (is_cp_multiway) begin
+			if (mid_cp_irq_trap) begin
+				fault_inject_req = 1'b1;
+				fault_target_upc = UPC_IRQ_ENTRY;
+			end else begin
+				fault_target_upc = cp_disp_upc;
+			end
 		end else if (mid_cp_irq_trap) begin
 			fault_inject_req = 1'b1;
 			fault_target_upc = UPC_IRQ_ENTRY;
@@ -1887,8 +2010,10 @@ module mc68030_top
 					spurious_iack_q <= dmem_berr;
 				end
 
-				// CIR Response latch
-				if ((uword.mem_op == MEM_CIR_RD) && (mar_out[4:0] == 5'h00)) begin
+				// CIR Response latch. (Bender's tested mar_out, which holds the
+				// memory address while an operand is read from the FPU: at a
+				// multiple of 32 the operand replaced the response.)
+				if ((uword.mem_op == MEM_CIR_RD) && (cir_reg5 == 5'h00)) begin
 					cir_resp_q <= dmem_rdata[15:0];
 				end
 
@@ -2066,6 +2191,7 @@ module mc68030_top
 											end
 											5'd9:  mdr_q <= eff_dmem_rdata;
 											5'd10: begin
+												bf_off_q[2:0]    <= eff_dmem_rdata[31:29];
 												bf_w_q           <= eff_dmem_rdata[28:24];
 												flt_part_q[23:0] <= eff_dmem_rdata[23:0];
 											end
@@ -2090,7 +2216,7 @@ module mc68030_top
 						16'hC001: begin
 							cir_resp_q[14] <= 1'b0;
 						end
-						16'hC002: begin
+						16'hC802: begin
 							logic [3:0] p8;
 							p8           = popcount8(mdr_q[15:8]);
 							cp_is_mult_q <= (cir_resp_q[12:8] == 5'b00001);
@@ -2101,7 +2227,7 @@ module mc68030_top
 						16'hC005: begin
 							cp_rem_q <= (cp_rem_q >= 8'd4) ? (cp_rem_q - 8'd4) : 8'd0;
 						end
-						16'hC008: begin
+						16'hC008, 16'hC009: begin
 							cp_rem_q <= cp_rem_q - {5'd0, cp_chunk_bytes};
 							cp_sub_q <= (cp_sub_q == 2'd2) ? 2'd0 : (cp_sub_q + 2'd1);
 						end
@@ -2311,9 +2437,9 @@ module mc68030_top
 	wire _unused_dbg_regs = &{1'b0, dbg_arch_regs};
 `endif
 
-	wire _unused_ok = &{1'b0, upc_cur, dec_entry, eu_res_hi, cir_resp_q[13],
+	wire _unused_ok = &{1'b0, upc_cur, dec_entry, eu_res_hi,
 		eu_movem_idx_unused, eu_movem_nz_unused, eu_div_quot8, eu_div_u16_ovf,
-		a_is_areg, d_is_a7, pmmu_tc_enable,
+		a_is_areg, d_is_a7, pmmu_tc_enable, bf_span_m1[2:0],
 		fault_ssw_out[15:9], wpb_save_state, uword.priv_req};
 
 endmodule

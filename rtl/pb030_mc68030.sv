@@ -45,9 +45,9 @@ module pb030_mc68030 (
     wire fpu_busy = fpu_cycle && addr[4:1] == 4'd0 && rdata[31] && rdata[28:25] == 4'b0100;
 
 `ifdef SIMULATION
-    localparam ROMS = "", UCODE = "";
+    localparam ROMS = "";
 `else
-    localparam ROMS = "rtl/cpu/mc68030/rom/", UCODE = "rtl/cpu/";
+    localparam ROMS = "rtl/cpu/mc68030/rom/";
 `endif
     reg reset_q = 0;
     always @(posedge clk) reset_q <= reset_n;
@@ -57,15 +57,9 @@ module pb030_mc68030 (
     wire exception, dispatch, reg_we, reset_oe;
     wire [4:0] reg_addr;
     wire [1:0] reg_size;
-    // The microcode is Bender's but for two changes. At $6B6, a PMOVE to TC,
-    // SRP or CRP goes on with the instructions already prefetched, as a real
-    // 68030 does, instead of fetching them again through the new map. At $32A,
-    // $332 and $6D3-$6FC, a bit field in memory is read and written with only
-    // the bytes it covers, not always four, so that one in an I/O register
-    // leaves the next registers alone.
     mc68030_top_trace #(
         .CPU_MODEL(2), .DECODE_HEX({ROMS, "mc68030_decode.memh"}),
-        .UCODE_HEX({UCODE, "mc68030_ucode_prefetch.memh"})
+        .UCODE_HEX({ROMS, "mc68030_ucode.memh"})
     ) cpu (
         .clk_80(clk_2x), .clk_40(clk), .ce(1'b1), .reset_n_i(reset_q), .reset_n_oe(reset_oe),
         .a(addr), .fc(fc), .siz(size), .rw(read_cycle), .rmc_n(), .as_n(as_n), .ds_n(ds_n),

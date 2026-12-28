@@ -123,27 +123,26 @@ It leaves three files in the build folder: `io.log` (every 68000 I/O access, rep
 
 ## The 68030
 
-There are two, picked in the `.qsf`. With `PB030_MC68030` defined the core has Bender's 68030 (`rtl/cpu/mc68030`, from MacIIfx_MiSTer at a93be9e with our fixes for two lock-ups on a posted write's bus error and for reruns of a read that failed partway on a 16-bit port, GPL-3.0-or-later); without it, the TG68K-based one (`rtl/tg68k`). `MacPowerBook140.qsf` defines it, and so does `MacPowerBook160.qsf` since 2026-12-26 (not built yet).
+There are two, picked in the `.qsf`. With `PB030_MC68030` defined the core has Bender's 68030 (`rtl/cpu/mc68030`, from MacIIfx_MiSTer at 0be7fba since 2026-12-27, with our fixes below, GPL-3.0-or-later); without it, the TG68K-based one (`rtl/tg68k`). `MacPowerBook140.qsf` defines it, and so does `MacPowerBook160.qsf` since 2026-12-26 (not built yet).
 
 **Why.** Room for the 68882. In the 140's last fit with the TG68K (32,490 ALMs, 78%) the CPU and its wrapper take 14,624. In the IIvx, Bender's CPU, its adapter and the same 68882 take 12,900 together. The 140 project with the 170 came to 30,107 ALMs (72%) in A14, which works as a 170 on hardware. With the TG68K a 170 took 37,977 (91%) and missed timing by 3.242 ns.
 
 - **Clocks.** `rtl/pb030_mc68030.sv` takes the PLL's 25 and 50 MHz. The CPU's own clock enable does not slow its bus, so `pb030_phases` gates both clocks instead, one kernel clock and its two fast clocks at a time. The slower speeds and the PMU's HALT are skipped pairs, which the CPU cannot see.
 - **33 MHz is real with this CPU.** The 160 project's PLL then gives 33 and 66 MHz, and 25 MHz is 25 of every 33 clocks. The 68882 runs at the CPU's speed. The TG68K keeps its pace (below).
 - **Bus.** The crossing to the board clock is the same for both CPUs. Only what a 32-bit port answers is cached, which is RAM and ROM, as with the TG68K.
-- **The microcode differs from Bender's in two places**, in `rtl/cpu/mc68030_ucode_prefetch.memh`, the same file as the LC II's `mc68030_lcii_ucode.memh`. At `$6B6`, a `PMOVE` to TC, SRP or CRP goes on with the instructions already prefetched, as a real 68030 does. At `$32A`, `$332` and `$6D3`-`$6FC`, a bit field in memory is read and written with only the bytes it covers, not always four, so one in an I/O register leaves its neighbors alone. A newer copy of Bender's CPU needs both again, unless Bender has taken them.
-- **Open fault in Bender's CPU:** when a read takes several bus cycles and a later one ends in a bus error, the `RTE` that runs it again loses the bytes already read. A plain `MOVE.L` does it too. `sh sim/bus/run-pb030-bitfield.sh 3 fault` shows it, so that run fails. Page faults from the MMU were not tried.
+- **Our changes to Bender's CPU.** The microcode is Bender's own again: 0be7fba has the bit field and `PMOVE` fixes we used to carry in a copy. Four changes remain in the SystemVerilog, and a newer copy needs them unless Bender has taken them. Two lock-ups on a posted write's bus error (`sync_held_wpb_flt` in `mc68030_top.sv`, `du_pmmu` in `mc68030_cache_biu.sv`). Reruns of a read that failed partway on an 8 or 16-bit port (`du_berr_rdata`, `cross_berr_part`). And the 68882's response register: while the CPU stores an operand from the 68882, at a memory address that is a multiple of 32 the operand replaced the saved response (`cir_reg5` in the "CIR Response latch"). The CPU could then miss "come again", and the next F-line instruction took a protocol violation, vector 13. Bender's 68882 mostly does not ask to come again there; ours does after `FMOVEM.X` to memory.
 - **Interrupts and the 68882.** This CPU takes an interrupt while the 68882 says busy, but then starts the instruction over. The wrapper clears Interrupts Allowed in that reply, as in the IIvx.
 - **Trace overlays.** `rtl/cpu/mc68030_top_trace.sv` is the CPU with debug outputs added. After taking a newer CPU, run `scripts/gen_cpu_trace.py`.
 
 | ns per pass, simulated at 25 MHz | TG68K, paced | Bender's |
 | --- | --- | --- |
-| Cached `DBRA` (6 clocks on a real 68030) | 240 | 320 |
-| Ten cached `ADD.L D0,D1` and a `DBRA` | 1047 | 1127 |
-| Ten `MOVE.L (A0),D0` from the data cache and a `DBRA` | 2248 | 2727 |
-| Ten `MULU.W D0,D1` and a `DBRA` | 11447 | 11923 |
+| Cached `DBRA` (6 clocks on a real 68030) | 240 | 240 |
+| Ten cached `ADD.L D0,D1` and a `DBRA` | 1047 | 1047 |
+| Ten `MOVE.L (A0),D0` from the data cache and a `DBRA` | 2248 | 2247 |
+| Ten `MULU.W D0,D1` and a `DBRA` | 11447 | 11843 |
 | Ten `MOVE.L D0,(A0)` to RAM and a `DBRA` | 9136 | 8945 |
 
-The TG68K is held to the 68030 manual's times and Bender's runs at its own, so tight cached loops are up to a third slower.
+The TG68K is held to the 68030 manual's times and Bender's runs at its own. Up to a93be9e that made tight cached loops up to a third slower; with 0be7fba they match.
 
 The benches take `CPU=mc68030` or, by default, `CPU=tg68k`. `run-pb160-cpu.sh` also runs a loop on the 68882 under random interrupts, HALTs and speed changes. That test fails if the interrupt workaround is taken out. For boots of the real ROM, `QUICK=1` with `run-pb030-models.sh +boot` cuts the ROM's checksum, RAM tests and chime short (`sim/bus/pb030_quick_rom.py`); they take over six seconds of machine time.
 

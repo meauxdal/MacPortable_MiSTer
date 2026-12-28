@@ -32,6 +32,10 @@ module tb_pb030_fpu;
             traced <= traced + 1;
             if (trap[23:16] != 25) $fatal(1, "vector %h traced", trap[23:16]);
         end
+        // A trap would run through empty memory back into the program, which
+        // could then pass the second time.
+        if (!stress && fpu_present && reset_n && trap[24])
+            $fatal(1, "vector %h taken, opcode %h", trap[23:16], trap[15:0]);
     end
 
     wire [31:0] addr, wdata;

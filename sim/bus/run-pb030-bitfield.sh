@@ -13,7 +13,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 . "$root/sim/bus/pb030-cpu.sh"
-[ -z "$ucode" ] || cp "$ucode" mc68030_ucode_prefetch.memh
+[ -z "$ucode" ] || cp "$ucode" mc68030_ucode.memh
 verilator --binary --timing -j 0 -O3 -DSIMULATION $cpu_flags -Wno-fatal -Wno-lint \
     -Wno-TIMESCALEMOD -Wno-UNOPTFLAT -Wno-COMBDLY -Wno-LATCH -Wno-BLKANDNBLK \
     --Mdir obj --top-module tb_pb030_bitfield $cpu_files "$root/rtl/pll_pb030.v" \

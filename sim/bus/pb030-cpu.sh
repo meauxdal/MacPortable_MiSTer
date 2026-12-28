@@ -4,7 +4,7 @@
 # build in. Sets $cpu_flags and $cpu_files, for paths without spaces.
 if [ "$cpu" = mc68030 ]; then
     c="$root/rtl/cpu"
-    cp "$c/mc68030/rom/mc68030_decode.memh" "$c/mc68030_ucode_prefetch.memh" .
+    cp "$c/mc68030/rom/mc68030_decode.memh" "$c/mc68030/rom/mc68030_ucode.memh" .
     cpu_flags=-DPB030_MC68030
     cpu_files="$c/mc68030/mc68030_pkg.sv $c/mc68030/mc68030_ucode_rom.sv
         $c/mc68030/mc68030_pipe_au.sv $c/mc68030/mc68030_regfile.sv

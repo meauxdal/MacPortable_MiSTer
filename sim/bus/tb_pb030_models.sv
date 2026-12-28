@@ -89,10 +89,10 @@ module tb_pb030_models;
     end
 
     // Clocks per cached DBRA in each of the two loops. Six is the 68030's own
-    // figure, which the TG68K's pace keeps to. Bender's takes 8 in the first
-    // loop and 9 in the second.
+    // figure, which the TG68K's pace keeps to. Bender's takes one more in the
+    // second loop.
 `ifdef PB030_MC68030
-    localparam FULL_CLOCKS = 8, ECONO_CLOCKS = 9;
+    localparam FULL_CLOCKS = 6, ECONO_CLOCKS = 7;
 `else
     localparam FULL_CLOCKS = 6, ECONO_CLOCKS = 6;
 `endif
