@@ -74,9 +74,13 @@ Changes from 0.275 to 0.289 that touch the Portable, checked against the core on
 - **SCSI pseudo-DMA helper**: read FIFO handling changed (bytes kept across phase checks). The core uses its own NCR5380 model, so this is reference only.
 - **SCC**: receive clocking and receive interrupts reworked; RR2 is unchanged.
 
+## Debug builds
+
+Define `PORTABLE_DEBUG=1` in Quartus to enable the **Debug** page on the Portable and PowerBook 160 projects. On the Portable, **Debug → Serial port → CPU trace** sends CPU samples over the modem UART. `PORTABLE_FLOPPY_TRACE` takes over that UART and removes the selector.
+
 ## PowerBook 160 boot trace
 
-Use the internal LCD output with Niagara monitor set to Off. After the stall, open **Advanced → Boot trace**, select **Live**, then **Hold**. Close the OSD and capture all four rows. The setting takes effect without a reset. Hold freezes only the trace. Off hides it and continues sampling.
+In a debug build, set **Audio & Video → Monitor** to **Off** for the internal LCD. After the stall, open **Debug → Boot trace**, select **Live**, then **Hold**. Close the OSD and capture all four rows. The setting takes effect without a reset. Hold freezes only the trace. Off hides it and continues sampling.
 
 Rows run newest to oldest at about 168 ms per sample. Each row has four hexadecimal groups.
 

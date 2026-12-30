@@ -15,9 +15,9 @@ localparam CONF_STR = {
     "S6,DSKIM*DC*,Floppy;",
     "O[50],Floppy write,Off,On;",
     "-;",
-    "SC0,IMGVHDHDA,HDD (SCSI ID 0);",
-    "SC1,IMGVHDHDA,HDD (SCSI ID 1);",
-    "SC4,ISOTO*CUEBINCHD,CD-ROM (SCSI ID 3);",
+    "SC0,IMGVHDHDA,HDD 0;",
+    "SC1,IMGVHDHDA,HDD 1;",
+    "SC4,ISOTO*CUEBINCHD,CD;",
     "-;",
     `ifdef MAC_POWERBOOK_170
     "O[40:39],Model,PowerBook 140,PowerBook 145,PowerBook 145B,PowerBook 170;",
@@ -40,7 +40,7 @@ localparam CONF_STR = {
 
     "P3,Advanced;",
     "P3-;",
-    "P3SC2,NVR,PRAM image;",
+    "P3SC2,NVR,PRAM;",
     "P3R[42],Clear PRAM and reset;",
     "P3-;",
     "P3OI,CD-ROM drive,Enabled,Disabled;",

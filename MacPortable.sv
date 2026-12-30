@@ -29,6 +29,14 @@
 `endif
 `endif
 
+`ifdef PORTABLE_DEBUG
+`ifndef MAC_POWERBOOK_030
+`ifndef PORTABLE_FLOPPY_TRACE
+`define PORTABLE_CPU_SAMPLER
+`endif
+`endif
+`endif
+
 module emu
 (
 	`include "sys/emu_ports.vh"
@@ -104,13 +112,13 @@ localparam CONF_STR = {
 	// option, Floppy Write Protect.
 	"O[50],Floppy write,Off,On;",
 	"-;",
-	"SC0,IMGVHDHDA,HDD (SCSI ID 0);",
-	"SC1,IMGVHDHDA,HDD (SCSI ID 1);",
+	"SC0,IMGVHDHDA,HDD 0;",
+	"SC1,IMGVHDHDA,HDD 1;",
 	// SCSI ID 3: data CDs and audio CDs alike. CUE/BIN/CHD/TOAST are
 	// flattened host-side by Main_MiSTer's support/mac to 2048-byte sectors;
 	// audio tracks are played by rtl/cd_audio.sv. The extension list must
 	// match MacLC.sv's.
-	"SC4,ISOTO*CUEBINCHD,CD-ROM (SCSI ID 3);",
+	"SC4,ISOTO*CUEBINCHD,CD;",
 	"-;",
 	// Model, Portable LCD, Memory, Internal floppy and Fast RAM are sampled
 	// at reset.
@@ -144,7 +152,7 @@ localparam CONF_STR = {
 	`ifdef MAC_TV525
 	"P1OQR,Deflicker,Strong,Mild,Off;",
 	`elsif MAC_NIAGARA_VIDEO
-	"H5P1O[45:43],Niagara monitor,Off,12-inch RGB,13-inch RGB,VGA,SVGA,Portrait,16-inch RGB;",
+	"H5P1O[45:43],Monitor,Off,12-inch RGB,13-inch RGB,VGA,SVGA,Portrait,16-inch RGB;",
 	`endif
 	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
@@ -164,11 +172,10 @@ localparam CONF_STR = {
 	"P3-;",
 	// the PMU's 128 PRAM bytes, kept across core loads (PRAM image block
 	// below);
+	"P3SC2,NVR,PRAM;",
 	`ifdef MAC_POWERBOOK_030
-	"P3SC2,NVR,PRAM image;",
 	"P3R[42],Clear PRAM and reset;",
 	`else
-	"P3SC2,NVR,PRAM image;",
 	// bit 20 has never been used: a momentary option on a bit an old saved
 	// config left set would fire at every core load
 	"P3RK,Clear PRAM and reset;",
@@ -189,14 +196,17 @@ localparam CONF_STR = {
 	`ifndef MAC_POWERBOOK_030
 	"P3O[37],Fast RAM,Off,On;",
 	`endif
-	// the MiSTer UART: the SCC's modem port, or the CPU sampler
-	// (rtl/portable_pc_trace.sv) for finding where a hang spins
-	`ifndef MAC_POWERBOOK_030
-	"P3-;",
-	"P3O[38],Serial port,Modem,CPU trace;",
-	`elsif MAC_POWERBOOK_160
-	"P3-;",
-	"P3O[47:46],Boot trace,Off,Live,Hold;",
+
+	`ifdef PORTABLE_DEBUG
+	`ifdef MAC_POWERBOOK_160
+	"P4,Debug;",
+	"P4-;",
+	"P4O[47:46],Boot trace,Off,Live,Hold;",
+	`elsif PORTABLE_CPU_SAMPLER
+	"P4,Debug;",
+	"P4-;",
+	"P4O[38],Serial port,Modem,CPU trace;",
+	`endif
 	`endif
 
 	`ifdef MAC_POWERBOOK_160
@@ -901,11 +911,13 @@ assign UART_DTR = UART_DSR;
 assign serialIn =  UART_RXD;
 `ifdef PORTABLE_FLOPPY_TRACE
 assign UART_TXD = floppy_trace_tx;
-`else
+`elsif PORTABLE_CPU_SAMPLER
 // OSD Serial port: the SCC's modem port, or the CPU sampler
 // (rtl/portable_pc_trace.sv)
 wire pc_trace_tx;
 assign UART_TXD = !pb030_enable && status[38] ? pc_trace_tx : serialOut;
+`else
+assign UART_TXD = serialOut;
 `endif
 //assign UART_RTS = UART_CTS;
 assign UART_RTS = serialRTS ;
@@ -1340,13 +1352,14 @@ portable_floppy #(.EXT_DRIVE(1)) flp
 `endif
 );
 
-`ifndef PORTABLE_FLOPPY_TRACE
+`ifdef PORTABLE_CPU_SAMPLER
 portable_pc_trace pc_trace (
 	.clk(clk_sys), .reset(!pll_locked), .cpu_running(_cpuReset),
 	.as_n(_cpuAS), .rw(_cpuRW), .fc(cpuFC), .addr({cpuAddr[23:1], 1'b0}),
 	.din(dataControllerDataOut), .dout(cpuDataOut), .ipl_n(_cpuIPL),
 	.tx(pc_trace_tx)
 );
+`undef PORTABLE_CPU_SAMPLER
 `endif
 
 `ifdef PORTABLE_FLOPPY_TRACE
@@ -1515,7 +1528,12 @@ pll_pb030 pb030_pll (
 );
 
 `ifdef MAC_POWERBOOK_160
-pb030_board #(.WITH_FPU(PB160_FPU), .SPLIT_CLOCK(1), .CLOCK_33(PB030_CLOCK_33)) powerbook (
+pb030_board #(
+	`ifdef PORTABLE_DEBUG
+	.BOOT_TRACE(1),
+	`endif
+	.WITH_FPU(PB160_FPU), .SPLIT_CLOCK(1), .CLOCK_33(PB030_CLOCK_33)
+) powerbook (
 	.trace_mode(status[47:46]),
 `else
 pb030_board powerbook (

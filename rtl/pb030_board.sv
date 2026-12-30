@@ -7,7 +7,8 @@ module pb030_board #(
     parameter PB140_ONLY = 0,
     parameter SPLIT_CLOCK = 0,
     parameter CLOCK_33 = 0,
-    parameter WITH_FPU = !PB140_ONLY
+    parameter WITH_FPU = !PB140_ONLY,
+    parameter BOOT_TRACE = 0
 ) (
     input  wire        clk,
     input  wire        cpu_clk,
@@ -233,7 +234,7 @@ module pb030_board #(
     wire [7:0] gsc_luma;
     wire [7:0] lcd_luma;
     generate
-        if (SPLIT_CLOCK && !PB140_ONLY) begin : boot_trace
+        if (BOOT_TRACE && SPLIT_CLOCK && !PB140_ONLY) begin : boot_trace
             pb160_trace trace (
                 .clk(clk), .cpu_clk(cpu_clk), .reset_n(cpu_reset_n), .mode(trace_mode),
                 .opcode_pc(opcode_pc), .halted(halted), .pmu_halt_n(pmu_halt_n),

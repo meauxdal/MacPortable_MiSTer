@@ -24,7 +24,7 @@ The OSD shows **Check** messages when a required transfer is missing or malforme
 
 - `MacPortable.qpf` supports Portable and PB100. For M5126 set **Audio & Video → Portable LCD** to **Backlit**, then **Apply and reset**.
 - `MacPowerBook140.qpf` covers the Jaws board with the internal LCD and guest Econo mode. Set **Model** and then **Apply and reset**: PowerBook 140 (15.6672 MHz, 2 MB), 145 (25 MHz, 2 MB), 145B (25 MHz, 4 MB) or 170 (25 MHz, 4 MB, 68882). All four work on hardware; System 7.0.1 calls the first three a PowerBook 140, as Apple documents. Output goes to `output_files_powerbook140`.
-- `MacPowerBook160.qpf` covers the 4 MB Niagara board. Set **Model** and then **Apply and reset**: PowerBook 160 (25 MHz) or 165 (33 MHz, [paced](docs/development.md#powerbook-160-165-and-180)). The 180 (33 MHz, 68882) is a build option. The 160 and 165 work on hardware, sleep included; the 180 has not been tried. Start with **Audio & Video → Niagara monitor** set to **Off** for the LCD, then select **VGA** and **Apply and reset** for external scanout. Output goes to `output_files_powerbook160`. Timing closure remains open.
+- `MacPowerBook160.qpf` covers the 4 MB Niagara board. Set **Model** and then **Apply and reset**: PowerBook 160 (25 MHz) or 165 (33 MHz, [paced](docs/development.md#powerbook-160-165-and-180)). The 180 (33 MHz, 68882) is a build option. The 160 and 165 work on hardware, sleep included; the 180 has not been tried. Start with **Audio & Video → Monitor** set to **Off** for the LCD, then select **VGA** and **Apply and reset** for external scanout. Output goes to `output_files_powerbook160`. Timing closure remains open.
 
 Both standalone 030 builds are experimental. Check saved settings and remount the appropriate PRAM image after changing core names. PRAM is on host slot 2 in all three cores. Builds before December 22, 2026 used slot 6 (Portable) or 8 (030 models), so pick the PRAM image once more after updating. An image picked while the Mac runs is loaded by **Apply and reset**; the menu shows **Changes pending** until then.
 
@@ -33,6 +33,8 @@ Both standalone 030 builds are experimental. Check saved settings and remount th
 The Portable has no power switch: after loading the core, press a key to turn it on. To skip that, set **Advanced → Power on** to **Automatic**.
 
 **Floppy 1** is the internal drive and **Floppy 2** is the external drive. **Floppy write** is **Off** by default, so the Mac sees every disk as locked. Set it to **On** to let the Mac write to either drive. It takes effect right away, or half a second after a write in progress ends. Images MiSTer opens read-only stay protected.
+
+**HDD 0** and **HDD 1** use SCSI IDs 0 and 1. **CD** uses SCSI ID 3.
 
 **Input → Mouse speed** applies immediately. **Normal** (the default) passes the mouse through unscaled. **/2**, **/4** and **/8** slow the pointer for high-resolution mice.
 
