@@ -254,8 +254,8 @@ assign rdata = a[11] ? {rd_byte({a, 2'd0}), rd_byte({a, 2'd1}),
                         rd_byte({a, 2'd2}), rd_byte({a, 2'd3})}
                      : bank_qa[a[10:9]];
 
-wire stat_read = ce && sel && !write && a[11] &&
-                 (({a, 2'd0} & 12'h7FC) == 12'h004);
+// Only transfers including $804 acknowledge the FIFO interrupt.
+wire stat_read = ce && sel && !write && be[3] && a == 10'h201;
 
 //----------------------------------------------------------------------------
 // sample clocks: 44.1 kHz scaled by each FIFO's rate word

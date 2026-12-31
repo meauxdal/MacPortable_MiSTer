@@ -51,6 +51,15 @@ module tb_pb030_audio;
         addr = 10'h201;
         selected = 1;
         write_cycle = 0;
+        // The board selects one byte per transfer. Volume and clock
+        // share the status word but must leave the refill request pending.
+        be = 4'b0010; // $806
+        @(negedge clk);
+        if (!irq) $fatal(1, "EASC volume read cleared IRQ");
+        be = 4'b0001; // $807
+        @(negedge clk);
+        if (!irq) $fatal(1, "EASC clock read cleared IRQ");
+        be = 4'b1000; // $804
         @(negedge clk);
         if (irq) $fatal(1, "EASC status read did not clear IRQ");
         // E33B2724 $408BD418 tests bit 1 after writing each stereo pair.
